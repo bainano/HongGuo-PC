@@ -3,6 +3,8 @@ name: Build & Release
 # 触发方式：
 # - 推送 v* 标签：构建 Windows + macOS 全架构产物，并自动发布 GitHub Release（正式发布走这条）
 # - 手动 workflow_dispatch：只构建并上传产物，不发布（用于验证构建链路）
+#   注意：dispatch 时把 ref 填成标签（如 v2.0.1），也会走完整的发布流程——
+#   标签推送事件偶发不触发（GitHub 侧事件丢失），这就是兜底入口
 on:
   push:
     tags: ['v*']
@@ -18,136 +20,18 @@ permissions:
   contents: write
 
 jobs:
-  build-windows:
-    name: Windows (x64 + arm64)
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          # Node 20 已于 2026-04 EOL，GitHub 自 2026-06-16 起默认 Node 24、2026-09-23 起不再提供 Node 20，
-          # 因此统一用 24（与本机开发用的 v24.18.1 一致）。Electron 45 要求 Node >= 22.12，也满足。
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            desktop/package-lock.json
-            backend/package-lock.json
-
-      # 后端会随安装包分发（extraResources），必须先装依赖
-      - name: Install backend deps
-        working-directory: backend
-        run: npm install --no-audit --no-fund
-
-      - name: Install desktop deps
-        working-directory: desktop
-        run: npm install --no-audit --no-fund
-
-      # 产出：通用安装器(x64+arm64) + x64 安装器 + arm64 安装器 + x64/arm64 便携 zip
-      - name: Build & package Windows
-        working-directory: desktop
-        run: npm run pack:win
-
-      - name: List Windows artifacts
-        working-directory: desktop
-        run: Get-ChildItem dist-electron -File | Select-Object Name, Length
-
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: HongGuo-PC-Windows
-          # 注意：upload-artifact 不支持 *.{exe,zip} 这种花括号通配（会匹配不到任何文件），
-          # 必须写成多行路径
-          path: |
-            desktop/dist-electron/*.exe
-            desktop/dist-electron/*.zip
-          if-no-files-found: error
-
-  build-macos:
-    name: macOS (x64 + arm64)
-    # macos-14 镜像将于 2026-11-02 退役（10 月已有多次 brownout 故意让任务失败），
-    # 改用同为 Apple Silicon (arm64) 的 macos-15，仍然一台机器同时出 x64 + arm64 两个 dmg。
-    runs-on: macos-15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          # Node 20 已于 2026-04 EOL，GitHub 自 2026-06-16 起默认 Node 24、2026-09-23 起不再提供 Node 20，
-          # 因此统一用 24（与本机开发用的 v24.18.1 一致）。Electron 45 要求 Node >= 22.12，也满足。
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            desktop/package-lock.json
-            backend/package-lock.json
-
-      - name: Install backend deps
-        working-directory: backend
-        run: npm install --no-audit --no-fund
-
-      - name: Install desktop deps
-        working-directory: desktop
-        run: npm install --no-audit --no-fund
-
-      # 一台 Apple Silicon 机器上同时产出 x64 与 arm64 两个 dmg
-      # （早期拆成 macos-13 + macos-14 两个任务时，Intel runner 长时间排队等不到机器；现用 macos-15）
-      - name: Build & package macOS
-        working-directory: desktop
-        run: npm run pack:mac
-
-      - name: List macOS artifacts
-        working-directory: desktop
-        run: ls -lh dist-electron
-
-      - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: HongGuo-PC-macOS
-          path: desktop/dist-electron/*.dmg
-          if-no-files-found: error
-
-  release:
-    name: Publish GitHub Release
+  # 先把 Release 建出来（标题/正文/预发布标记都取自 docs/releases/<tag>.md），
+  # 两个构建 job 再各自把打包产物直接上传成 Release 资产。
+  # 之所以不用 actions/upload-artifact 中转：私有仓库的 Actions 制品存储配额很小，
+  # 一旦配额用尽，构建成功却在 “Upload artifacts” 一步整条挂掉（2.0.1 首轮就卡在这）。
+  # Release 资产走的是另一套存储，不占这份配额。
+  prepare-release:
+    name: Prepare GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
-      - name: Download artifacts
-        uses: actions/download-artifact@v8
-        with:
-          path: artifacts
-
-      # GitHub Release 上传接口会剥离资产名中的非 ASCII 字符（中文会被吞掉），
-      # 因此这里统一把产物重命名为 ASCII 的规范名，并逐个校验，缺一个就失败。
-      - name: Normalize asset names (ASCII) and verify
-        env:
-          VERSION: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          V="${VERSION#v}"
-          mkdir -p release-files
-          pick() { find artifacts -type f -name "$1" | head -n 1; }
-          copy() { src="$(pick "$1")"; if [ -z "$src" ]; then echo "MISSING: $1"; exit 1; fi; cp "$src" "$2"; echo "OK: $(basename "$2")"; }
-          copy "*Setup-$V.exe"            "release-files/HongGuo-PC-Setup-$V.exe"
-          copy "*Setup-$V-x64.exe"        "release-files/HongGuo-PC-Setup-$V-win-x64.exe"
-          copy "*Setup-$V-arm64.exe"      "release-files/HongGuo-PC-Setup-$V-win-arm64.exe"
-          copy "*-$V-win.zip"             "release-files/HongGuo-PC-$V-win-x64.zip"
-          copy "*-$V-arm64-win.zip"       "release-files/HongGuo-PC-$V-win-arm64.zip"
-          # macOS 两个 dmg 同样带平台前缀（与 Windows 的 -win-x64 对齐），
-          # 否则只看文件名分不出是哪个平台的包
-          copy "*-$V-x64.dmg"             "release-files/HongGuo-PC-$V-mac-x64.dmg"
-          copy "*-$V-arm64.dmg"           "release-files/HongGuo-PC-$V-mac-arm64.dmg"
-          count=$(ls -1 release-files | wc -l)
-          echo "assets: $count"
-          [ "$count" -eq 7 ] || { echo "ERROR: 资产数量应为 7，实际 $count"; exit 1; }
-          ls -lh release-files
 
       # 发布说明按版本单独存放：docs/releases/v<版本>.md（也兼容 <版本>.md）
       # 同时从正文推导两件事：
@@ -182,11 +66,186 @@ jobs:
         with:
           # 标题取发布说明的一级标题（正式版即「红果短剧 vX.Y.Z」，预览版会带「预览版」）
           name: ${{ steps.notes.outputs.name }}
-          files: release-files/*
           body_path: release-notes.md
           draft: false
           prerelease: ${{ steps.notes.outputs.prerelease == 'true' }}
-          fail_on_unmatched_files: true
         env:
-          # Actions 内置令牌，由 GitHub 自动注入，无需个人令牌
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-windows:
+    name: Windows (x64 + arm64)
+    needs: [prepare-release]
+    # prepare-release 在非标签运行里会被跳过，这里用 always() 保证构建照常执行
+    if: always()
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          # Node 20 已于 2026-04 EOL，GitHub 自 2026-06-16 起默认 Node 24、2026-09-23 起不再提供 Node 20，
+          # 因此统一用 24（与本机开发用的 v24.18.1 一致）。Electron 45 要求 Node >= 22.12，也满足。
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            backend/package-lock.json
+
+      # 后端会随安装包分发（extraResources），必须先装依赖
+      - name: Install backend deps
+        working-directory: backend
+        run: npm install --no-audit --no-fund
+
+      - name: Install desktop deps
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      # 产出：通用安装器(x64+arm64) + x64 安装器 + arm64 安装器 + x64/arm64 便携 zip
+      - name: Build & package Windows
+        working-directory: desktop
+        run: npm run pack:win
+
+      - name: List Windows artifacts
+        working-directory: desktop
+        run: Get-ChildItem dist-electron -File | Select-Object Name, Length
+
+      # GitHub Release 上传接口会剥离资产名中的非 ASCII 字符（中文会被吞掉），
+      # 因此这里统一把产物重命名为 ASCII 的规范名，并逐个校验，缺一个就失败。
+      - name: Normalize asset names (ASCII) and verify
+        working-directory: desktop
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $V = $env:VERSION -replace '^v', ''
+          New-Item -ItemType Directory -Force release-files | Out-Null
+          function Copy-Asset([string]$pattern, [string]$dest) {
+            $src = Get-ChildItem -Path 'dist-electron' -File -Filter $pattern | Select-Object -First 1
+            if (-not $src) { throw "MISSING: $pattern" }
+            Copy-Item -LiteralPath $src.FullName -Destination $dest
+            Write-Host "OK: $dest"
+          }
+          Copy-Asset "*Setup-$V.exe"            "release-files/HongGuo-PC-Setup-$V.exe"
+          Copy-Asset "*Setup-$V-x64.exe"        "release-files/HongGuo-PC-Setup-$V-win-x64.exe"
+          Copy-Asset "*Setup-$V-arm64.exe"      "release-files/HongGuo-PC-Setup-$V-win-arm64.exe"
+          Copy-Asset "*-$V-win.zip"             "release-files/HongGuo-PC-$V-win-x64.zip"
+          Copy-Asset "*-$V-arm64-win.zip"       "release-files/HongGuo-PC-$V-win-arm64.zip"
+          $count = (Get-ChildItem 'release-files' -File).Count
+          Write-Host "assets: $count"
+          if ($count -ne 5) { throw "ERROR: Windows 资产数量应为 5，实际 $count" }
+          Get-ChildItem 'release-files' -File | Select-Object Name, Length
+
+      # 直接把 5 个 Windows 资产传到 Release（不经过 artifact 中转）。
+      # 用 gh release upload 而不是 action-gh-release：后者会把 Release 的
+      # prerelease 字段按默认 false 重写，导致预览版标记被抹掉。
+      - name: Upload Windows assets to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -1 desktop/release-files
+          gh release upload "${{ github.ref_name }}" desktop/release-files/* --clobber
+
+  build-macos:
+    name: macOS (x64 + arm64)
+    needs: [prepare-release]
+    if: always()
+    # macos-14 镜像将于 2026-11-02 退役（10 月已有多次 brownout 故意让任务失败），
+    # 改用同为 Apple Silicon (arm64) 的 macos-15，仍然一台机器同时出 x64 + arm64 两个 dmg。
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          # 同上：统一 Node 24
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            backend/package-lock.json
+
+      - name: Install backend deps
+        working-directory: backend
+        run: npm install --no-audit --no-fund
+
+      - name: Install desktop deps
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      # 一台 Apple Silicon 机器上同时产出 x64 与 arm64 两个 dmg
+      # （早期拆成 macos-13 + macos-14 两个任务时，Intel runner 长时间排队等不到机器；现用 macos-15）
+      - name: Build & package macOS
+        working-directory: desktop
+        run: npm run pack:mac
+
+      - name: List macOS artifacts
+        working-directory: desktop
+        run: ls -lh dist-electron
+
+      # 两个 dmg 也带上平台前缀（-mac-x64 / -mac-arm64），与 Windows 的 -win- 对齐：
+      # 否则只看文件名分不出是哪个平台的包
+      - name: Normalize asset names (ASCII) and verify
+        working-directory: desktop
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          V="${VERSION#v}"
+          mkdir -p release-files
+          pick() { find dist-electron -type f -name "$1" | head -n 1; }
+          copy() { src="$(pick "$1")"; if [ -z "$src" ]; then echo "MISSING: $1"; exit 1; fi; cp "$src" "$2"; echo "OK: $(basename "$2")"; }
+          copy "*-$V-x64.dmg"    "release-files/HongGuo-PC-$V-mac-x64.dmg"
+          copy "*-$V-arm64.dmg"  "release-files/HongGuo-PC-$V-mac-arm64.dmg"
+          count=$(ls -1 release-files | wc -l)
+          echo "assets: $count"
+          [ "$count" -eq 2 ] || { echo "ERROR: macOS 资产数量应为 2，实际 $count"; exit 1; }
+          ls -lh release-files
+
+      - name: Upload macOS assets to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -1 desktop/release-files
+          gh release upload "${{ github.ref_name }}" desktop/release-files/* --clobber
+
+  # 发布后校验：资产必须齐 7 个，命名与 docs/RELEASE_PROCESS.md 第 3 节逐字一致
+  verify-release:
+    name: Verify release assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check asset list
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          assets=$(curl -sS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG" \
+            | python3 -c 'import sys,json; print("\n".join(a["name"] for a in json.load(sys.stdin)["assets"]))')
+          echo "$assets"
+          expected="HongGuo-PC-Setup-$V.exe
+          HongGuo-PC-Setup-$V-win-x64.exe
+          HongGuo-PC-Setup-$V-win-arm64.exe
+          HongGuo-PC-$V-win-x64.zip
+          HongGuo-PC-$V-win-arm64.zip
+          HongGuo-PC-$V-mac-x64.dmg
+          HongGuo-PC-$V-mac-arm64.dmg"
+          for name in $expected; do
+            echo "$assets" | grep -qx "$name" || { echo "MISSING asset: $name"; exit 1; }
+          done
+          count=$(echo "$assets" | grep -c . || true)
+          echo "assets: $count"
+          [ "$count" -eq 7 ] || { echo "ERROR: 资产数量应为 7，实际 $count"; exit 1; }

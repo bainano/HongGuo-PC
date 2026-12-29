@@ -105,7 +105,7 @@ req.add_header('Authorization', 'Bearer ' + TOKEN)
 规则：
 
 - **资产名一律 ASCII**。GitHub Release 上传接口会剥离非 ASCII 字符（中文名 `红果短剧-Setup-1.0.0.exe` 传上去会变成 `-Setup-1.0.0.exe`）。应用内与安装界面显示的产品名仍是「红果短剧」。
-- 构建产物原名是中文，由 release job 的 “Normalize asset names” 步骤统一重命名为上表规范名，并逐个校验，数量不等于 7 就直接失败。
+- 构建产物原名是中文，由**各自构建 job** 的 “Normalize asset names” 步骤统一重命名为上表规范名，并逐个校验（Windows 5 个、macOS 2 个），数量不符就直接失败。
 - **平台前缀统一**：Windows 资产带 `-win-`，macOS 资产带 `-mac-`（`-mac-x64.dmg` / `-mac-arm64.dmg`）。早期版本 dmg 少了 `mac`，下载列表里光看文件名分不出平台，自 v2.0.1 起改正，勿再回退。
 - **不提供 32 位（x86）Windows 包**：Electron 44 起上游不再发布 win32-ia32 运行时，本项目 Electron 45 无法产出；Windows 7/8 同样不支持。
 
@@ -159,20 +159,26 @@ req.add_header('Authorization', 'Bearer ' + TOKEN)
   # 取 run id 后查 job 明细
   Invoke-RestMethod -Uri "https://api.github.com/repos/bainano/HongGuo-PC/actions/runs/<run_id>/jobs" -Headers $HEADERS
   ```
-- **输出**：三个 job（Windows / macOS / Release）的状态
-- **判据**：`build-windows`、`build-macos` 均 `completed/success`；`release` job 成功且创建了 Release
+- **输出**：四个 job（Prepare / Windows / macOS / Verify）的状态
+- **判据**：`build-windows`、`build-macos`、`verify-release` 均 `completed/success`
 - **失败处理**：任一构建 job 失败 → 看该 job 日志修好后，重打标签（删除远端标签 `git push --delete origin v1.0.1` 再重推）或发新补丁版本
+- **标签没触发运行**：GitHub 侧偶发丢 `push` 事件（本地 `git push` 显示 `[new tag]`，但 `.../actions/runs` 里没有任何 `push` 运行）。
+  兜底：用 `workflow_dispatch` 把 **ref 填成标签名** 手动跑，效果与推标签完全一致
+  （`POST /actions/workflows/build.yml/dispatches -Body '{"ref":"v2.0.1"}'`）。
 
 ### 步骤 E：CI 自动出包并发布
 
-- **输入**：两个构建 job 上传的 artifacts
+- **输入**：标签 `v<版本>` 指向的提交（含 `docs/releases/v<版本>.md` 与已提交的 workflow）
 - **操作**（Actions 内部，令牌使用位置 #4：`secrets.GITHUB_TOKEN`）：
-  1. `release` job 下载全部 artifacts
-  2. 按第 3 节规范名重命名（中文原名 → ASCII 规范名），逐个校验，数量必须等于 7，否则失败
-  3. 按版本定位发布说明 `docs/releases/v<版本>.md`（找不到就直接失败，避免发空正文），
-     再交给 `softprops/action-gh-release@v3` 以它为正文创建（非草稿）Release 并上传 7 个资产
-- **输出**：`https://github.com/bainano/HongGuo-PC/releases/tag/v1.0.1`
-- **判据**：Release 存在、`draft=false`、资产数 = 7
+  1. `prepare-release` job 先按版本定位发布说明 `docs/releases/v<版本>.md`（找不到就直接失败，避免发空正文），
+     从正文一级标题取 Release 标题、从正文是否含 `<!-- prerelease -->` 取预发布标记，
+     再用 `softprops/action-gh-release@v3` 以该正文创建（非草稿）Release
+  2. `build-windows` / `build-macos` 各自打包、按第 3 节规范名重命名并校验数量，
+     然后**用 `gh release upload` 直接把这 7 个资产传到同一个 Release**（不经 `actions/upload-artifact` 中转，
+     见第 6 节第 13 条：私有仓库的制品配额一旦用尽，整条流水线会在上传 artifacts 这一步失败）
+  3. `verify-release` job 回查 Release 资产名与数量，缺一个或数量不等于 7 就失败
+- **输出**：`https://github.com/bainano/HongGuo-PC/releases/tag/<版本>`
+- **判据**：Release 存在、`draft=false`、`prerelease` 与正文标记一致、资产数 = 7
 
 ### 步骤 F：发布后校验
 
@@ -271,8 +277,15 @@ req.add_header('Authorization', 'Bearer ' + TOKEN)
 7. **本机 `curl.exe`** 访问 GitHub API 需要 `--ssl-no-revoke`。
 8. **推送顺序**：先分支后标签；改过代码要重打标签时，`git tag -f` + `git push -f` 同步更新。
 9. **调试打包版**用 `--remote-debugging-port`，端口 9222 常被 Edge 占用，换 9333 等；判窗口是否被置顶可用 `GetWindowLongPtr(GWL_EXSTYLE=-20) & 0x8 (WS_EX_TOPMOST)`。
-11. **Actions 运行时已切到 Node 24（2026-10 起强制）**：Node 20 已于 2026-04 EOL，GitHub 从 2026-06-16 起默认用 Node 24 跑 JS Action，2026-09-23 起 runner 里不再有 Node 20。因此 `.github/workflows/build.yml` 固定用：`actions/checkout@v7`、`actions/setup-node@v7`（`node-version: 24`）、`actions/upload-artifact@v7`、`actions/download-artifact@v8`、`softprops/action-gh-release@v3`（v3 起运行时就是 Node 24）。继续用 v2/v4 只会每步刷一条 "Node.js 20 is deprecated... forced to run on Node.js 24" 警告，并且随时可能因不兼容而直接失败。
+11. **Actions 运行时已切到 Node 24（2026-10 起强制）**：Node 20 已于 2026-04 EOL，GitHub 从 2026-06-16 起默认用 Node 24 跑 JS Action，2026-09-23 起 runner 里不再有 Node 20。因此 `.github/workflows/build.yml` 固定用：`actions/checkout@v7`、`actions/setup-node@v7`（`node-version: 24`）、`softprops/action-gh-release@v3`（v3 起运行时就是 Node 24），上传资产用 runner 自带的 `gh`。继续用 v2/v4 只会每步刷一条 "Node.js 20 is deprecated... forced to run on Node.js 24" 警告，并且随时可能因不兼容而直接失败。
 12. **平台范围已定（决策，勿擅自改动）**：**Windows + macOS 双平台都保留**，每次固定 7 个资产（见第 3 节）。Windows 侧只有 x64 与 ARM64（Electron 45 起上游不再发布 `win32-ia32`，**不出 32 位包**，且 Electron 45 不支持 Windows 7/8）；macOS 侧 x64 + arm64 两个 dmg 由 `macos-15` runner 产出。任何试图删除 macOS job、删 `mac` 配置段、或把资产清单减到 5 项的改动都视为破坏发布规范，须先经用户确认。
+13. **不要再用 `actions/upload-artifact` 中转安装包（2.0.1 实测踩坑）**：私有仓库的 Actions 制品存储配额很小，配额一旦用尽，两个构建 job 打包都成功、却统一死在 "Upload artifacts" 一步
+    （`##[error]Failed to CreateArtifact: Artifact storage quota has been hit.`），Release 永远发不出来。
+    现在改为两个构建 job 各自 `gh release upload` 直传 Release 资产（Release 资产走另一套存储，不占这份配额）。改动前的 3-job + artifact 版本不要再回退。
+14. **别用 `action-gh-release` 做“只追加资产”**：它会把 Release 的 `name` / `prerelease` 等字段按输入默认值重写，
+    预览版标记会被抹成 `false`。上传资产统一用 `gh release upload "$TAG" <files> --clobber`；创建 Release 只在 `prepare-release` 里做一次。
+15. **标签推送可能不触发工作流（2.0.1 实测）**：`git push origin v2.0.1` 成功（显示 `[new tag]`），但 `/actions/runs` 里没有任何 `push` 运行，`event=push` 计数为 0。
+    兜底：`workflow_dispatch` 把 `ref` 填成该标签名再跑一遍（见步骤 D），跑出来的 job 与推标签完全一致。
 
 ---
 
@@ -286,10 +299,15 @@ $HEADERS = @{ Authorization = "Bearer $TOKEN"; Accept = 'application/vnd.github+
 # 查最新 Release
 Invoke-RestMethod -Uri 'https://api.github.com/repos/bainano/HongGuo-PC/releases/latest' -Headers $HEADERS
 
-# 手动触发构建（不发布，用于验证链路）
+# 手动触发构建（ref=main → 只出包不发布，用于验证链路）
 Invoke-RestMethod -Method POST -Uri 'https://api.github.com/repos/bainano/HongGuo-PC/actions/workflows/build.yml/dispatches' `
   -Headers $HEADERS -ContentType 'application/json; charset=utf-8' `
   -Body ([System.Text.Encoding]::UTF8.GetBytes('{"ref":"main"}'))
+
+# 标签推送没触发运行时的兜底：ref 填标签名 → 与推标签同样会建 Release、传 7 个资产
+Invoke-RestMethod -Method POST -Uri 'https://api.github.com/repos/bainano/HongGuo-PC/actions/workflows/build.yml/dispatches' `
+  -Headers $HEADERS -ContentType 'application/json; charset=utf-8' `
+  -Body ([System.Text.Encoding]::UTF8.GetBytes('{"ref":"v2.0.1"}'))
 
 # 查运行状态 / 取消运行
 Invoke-RestMethod -Uri 'https://api.github.com/repos/bainano/HongGuo-PC/actions/runs?per_page=5' -Headers $HEADERS
