@@ -4,7 +4,7 @@
   flex-direction: column;
   height: 100vh;
   width: 100%;
-  background: #121212;
+  background: var(--hg-bg-window);
   overflow: hidden;
 }
 
@@ -14,9 +14,10 @@
   height: 64px;
   display: flex;
   align-items: center;
-  gap: 16px;
+  /* 「回到主界面」胶囊 → 首个图标的视觉间距按 16px 控制（图标自带 5px 点击余量 + 箭头内收约 7px） */
+  gap: 8px;
   padding: 0 16px;
-  background: #121212;
+  background: var(--hg-bg-window);
   -webkit-app-region: drag;
   position: relative;
   z-index: 200;
@@ -31,9 +32,40 @@
   -webkit-app-region: no-drag;
 }
 
+/* 标题栏绝对居中标题区：「播放XXX」/「推荐」
+   与左右控件（logo+导航工具 / 窗口三键）各自的布局解耦，
+   窗口宽度变化时始终保持在窗口水平中心，过长自动省略。 */
+.pl-titlebar-title {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  height: 64px;
+  line-height: 64px;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100% - 560px));
+  padding: 0 8px;
+  color: rgba(var(--hg-ink), 0.9);
+  font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+
 /* ===== macOS 适配：左侧避让系统原生红绿灯（自绘三键在 macOS 下不渲染） ===== */
 html.is-mac .pl-titlebar {
   padding-left: 84px;
+}
+
+/* macOS 右侧没有自绘三键，绝对居中标题只需避让更宽的左侧控件区
+   （84 padding + 「回到主界面」胶囊 + 导航工具 ≈ 300px），
+   否则最小宽度 1200 时标题左端会压到导航工具上。 */
+html.is-mac .pl-titlebar-title {
+  max-width: min(560px, calc(100% - 660px));
 }
 
 /* ===== 播放页主体（对照静态原版：左播放器 + 右信息栏，占满标题栏下方空间） ===== */
@@ -41,7 +73,7 @@ html.is-mac .pl-titlebar {
   flex: 1;
   min-height: 0;
   width: 100%;
-  background: #121212;
+  background: var(--hg-bg-window);
   overflow: hidden;
 }
 
@@ -98,6 +130,8 @@ html.is-mac .pl-titlebar {
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  /* 状态切换平滑：加载/失败浮层挂载时短淡入，避免硬切闪烁 */
+  animation: pl-overlay-in 0.18s ease-out;
 }
 /* 加载中：黑色圆角矩形容器，内置 logo 旋转动画 */
 .pl-logo-loader {
@@ -137,6 +171,12 @@ html.is-mac .pl-titlebar {
   background: rgba(0, 0, 0, 0.7);
   color: #fff;
   font-size: 14px;
+  /* 与加载浮层同款淡入：宽限判定完成后稳定出现，不瞬间硬切 */
+  animation: pl-overlay-in 0.18s ease-out;
+}
+@keyframes pl-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .pl-retry-btn {
   padding: 6px 18px;
@@ -146,7 +186,7 @@ html.is-mac .pl-titlebar {
   color: #fff;
   cursor: pointer;
 }
-.pl-retry-btn:hover { background: rgba(255, 255, 255, 0.26); }
+.pl-retry-btn:hover { background: rgba(var(--hg-ink), 0.26); }
 
 /* 中央播放按钮 */
 .pl-center-play {
@@ -158,7 +198,16 @@ html.is-mac .pl-titlebar {
   pointer-events: none;
 }
 .pl-center-play svg {
-  filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.5));
+  /* 还原原版 center-play 的柔和右下投影（原为 SVG feGaussianBlur 滤镜） */
+  filter: drop-shadow(2px 4px 5.5px rgba(var(--hg-shadow-ink), 0.22));
+}
+/* 底栏播放键：官方与中央同一枚圆润播放形，同样带柔和右下投影（尺寸更小故按比例收窄） */
+.pl-play-shadow {
+  filter: drop-shadow(1px 2px 2.5px rgba(var(--hg-shadow-ink), 0.28));
+}
+/* 下一集：官方为圆润三角+竖条，带极淡下投影（原 feOffset dy .844 / blur .422） */
+.pl-next-shadow {
+  filter: drop-shadow(0 1px 1px rgba(var(--hg-shadow-ink), 0.18));
 }
 
 /* 控制栏 */
@@ -258,7 +307,7 @@ html.is-mac .pl-titlebar {
   cursor: pointer;
   border-radius: 4px;
 }
-.pl-ctrl-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.pl-ctrl-btn:hover { background: rgba(var(--hg-ink), 0.12); }
 .pl-ctrl-btn svg { display: block; }
 
 .pl-next-btn { margin: 0; }
@@ -267,7 +316,7 @@ html.is-mac .pl-titlebar {
   font-family: 'PingFang SC', sans-serif;
   font-size: 18px;
   line-height: 25px;
-  color: hsla(0, 0%, 100%, 0.6);
+  color: #999;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   padding: 0 12px;
@@ -275,7 +324,14 @@ html.is-mac .pl-titlebar {
 
 .pl-spacer { flex: 1; }
 
-/* 文字按钮（清晰度/倍速） */
+/* 右侧控制区（对齐原站 .xg-right-grid：子项间距 32px） */
+.pl-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+
+/* 文字按钮（画质/倍速，对齐原站 .xgplayer-pc-textbtn-inner） */
 .pl-text-btn {
   width: auto;
   height: 32px;
@@ -283,44 +339,73 @@ html.is-mac .pl-titlebar {
   font-family: 'PingFang SC', sans-serif;
   font-size: 18px;
   font-weight: 500;
+  line-height: 25px;
   color: hsla(0, 0%, 100%, 0.95);
+  white-space: nowrap;
 }
+.pl-text-btn:hover { background: transparent; }
 
 /* 菜单容器 */
+/* ===== 统一浮层基座（画质/倍速/弹幕设置/音量/分享共用） =====
+   一处定义玻璃背景、圆角、无边框、投影与层级；各面板只覆盖尺寸/定位/内边距。
+   关闭方式也统一：点击空白处或 Esc（见 PlayerPopover.jsx 的 useDismissPopover）。 */
+.pl-popover {
+  position: absolute;
+  z-index: 12;
+  box-sizing: border-box;
+  background: rgba(37, 37, 48, 0.72); /* 玻璃底：半透明 + 背景模糊 */
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  border: none;
+  border-radius: 16px;
+  /* 不加投影：暗色场景下阴影会在面板外圈糊出一层黑晕，看着像没对齐 */
+  box-shadow: none;
+}
+
 .pl-menu {
   position: relative;
 }
+/* 菜单面板（对齐原站 .pc-choice-menu：居中弹出、宽 96 / 画质 164）
+   与触发按钮的间距统一为 8px —— 和音量面板同一口径，向上弹出的面板不再一个 12px 一个 8px */
 .pl-menu-panel {
-  position: absolute;
-  right: 0;
+  left: 50%;
   bottom: calc(100% + 8px);
-  min-width: 110px;
-  background: rgba(28, 28, 28, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  padding: 4px 0;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  z-index: 10;
+  transform: translateX(-50%);
+  width: 96px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
+.pl-menu-panel-quality { width: 164px; }
 .pl-menu-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
-  padding: 8px 14px;
+  height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
   background: transparent;
   border: none;
-  color: #fff;
+  border-radius: 8px;
+  color: #bdbdc3;
   font-family: 'PingFang SC', sans-serif;
   font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
   cursor: pointer;
   white-space: nowrap;
 }
-.pl-menu-item:hover { background: rgba(255, 255, 255, 0.1); }
-.pl-menu-item-active { color: #fa7705; }
-.pl-menu-check { margin-left: 10px; display: block; flex-shrink: 0; }
+.pl-menu-panel-quality .pl-menu-item { justify-content: space-between; }
+.pl-menu-item:hover,
+.pl-menu-item[aria-checked='true'] {
+  background: #363641;
+  color: #fff;
+}
 
-/* 音量（悬浮竖直滑块，对齐原版：半透明圆角面板 + 顶部数值 + 5px 橙色轨道 + 12px 白色圆头） */
+/* 音量（悬浮竖直滑块，对齐原版：玻璃面板 + 顶部数值 + 5px 橙色轨道 + 12px 白色圆头） */
 .pl-volume {
   position: relative;
   display: flex;
@@ -328,12 +413,9 @@ html.is-mac .pl-titlebar {
 }
 .pl-vol-panel {
   display: none;
-  position: absolute;
   bottom: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(38, 39, 41, 0.85);
-  border-radius: 12px;
   padding: 20px 24px;
   flex-direction: column;
   align-items: center;
@@ -357,8 +439,13 @@ html.is-mac .pl-titlebar {
   font-size: 16px;
   font-weight: 500;
   line-height: 22px;
-  min-width: 24px;
+  /* 面板是 flex 列、宽度由内容决定：数值必须按「三位数」定死宽度，
+     否则 8 / 63 / 100 会让整个面板宽度左右跳（数值是面板里最宽的元素） */
+  width: 32px;
+  flex: none;
+  box-sizing: border-box;
   text-align: center;
+  font-variant-numeric: tabular-nums; /* 等宽数字，100 中两个 0 不会比 1 窄 */
 }
 .pl-vol-bar {
   position: relative;
@@ -396,18 +483,28 @@ html.is-mac .pl-titlebar {
   width: 360px;
   flex-shrink: 0;
   height: 100%;
-  background: #121212;
+  /* 原站侧栏底色 rgb(15,15,15)，吸顶 tab/输入条/选集箭头遮罩都跟随它 */
+  background: var(--hg-panel);
   box-sizing: border-box;
   padding: 0 20px;
+  /* 列布局：滚动区(.pl-sidebar)自适应，评论输入条固定在底部 */
+  display: flex;
+  flex-direction: column;
 }
 .pl-sidebar {
   width: 100%;
-  height: 100%;
   box-sizing: border-box;
   overflow-x: hidden;
   overflow-y: auto;
-  padding-top: 12px;
+  /* 顶部 12px 留白交给吸顶的 .pl-side-tabs 自带 padding：
+     滚动容器自身若有 padding-top，sticky 头只能钉在 padding box 顶（差 12px），
+     滚动内容会从这 12px 的缝里漏出来——经典 sticky 漏底问题 */
+  padding-top: 0;
+  /* 尾部 36px：原站详情体末尾 .pc-Zqlsvz margin-bottom 36，内容滚到底不贴面板下边缘 */
+  padding-bottom: 36px;
   scrollbar-width: none;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .pl-sidebar::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
@@ -423,7 +520,7 @@ html.is-mac .pl-titlebar {
   margin-right: 16px;
   border-radius: 8px;
   overflow: hidden;
-  background: hsla(0, 0%, 100%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
 }
 .pl-cover {
   width: 100%;
@@ -433,7 +530,7 @@ html.is-mac .pl-titlebar {
 }
 .pl-top-right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pl-title {
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   font-family: 'PingFang SC', sans-serif;
   font-size: 20px;
   font-weight: 500;
@@ -444,6 +541,20 @@ html.is-mac .pl-titlebar {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* 评分 / 热度：照原站 intro 标题下 aria-label="剧评分和热度" 那一行
+   容器 gap12；评分 chip 与热度文案的盒模型/颜色统一由 meta.css 基元提供（.hg-meta-score / .hg-meta-heat） */
+.pl-metrics {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* 标题自身 margin-bottom 14，这里回退 2px 使标题→评分行的间距与原站一致（12） */
+  margin: -2px 0 8px;
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 400;
+}
+
 .pl-tags {
   display: flex;
   flex-wrap: wrap;
@@ -451,20 +562,16 @@ html.is-mac .pl-titlebar {
   max-height: 24px;
   overflow: hidden;
 }
+/* 侧栏标签：盒模型来自 meta.css 的 .hg-tag--lg，这里只留侧栏档差异（更高、更亮、无圆角加大） */
 .pl-tag {
   display: flex;
-  align-items: center;
   height: 24px;
   padding: 4px 8px;
-  background: hsla(0, 0%, 88%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
   border-radius: 4px;
   font-family: 'PingFang SC', sans-serif;
-  font-size: 12px;
-  font-weight: 400;
-  color: hsla(0, 0%, 100%, 0.8);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: rgba(var(--hg-ink), 0.8);
+  line-height: normal;
 }
 
 /* 分区 */
@@ -473,7 +580,7 @@ html.is-mac .pl-titlebar {
 }
 .pl-section:first-child { margin-top: 28px; }
 .pl-section-header {
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   font-family: 'PingFang SC', sans-serif;
   font-size: 18px;
   font-weight: 500;
@@ -486,7 +593,7 @@ html.is-mac .pl-titlebar {
   position: relative;
 }
 .pl-desc {
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   font-family: 'PingFang SC', sans-serif;
   font-size: 14px;
   font-weight: 400;
@@ -524,19 +631,16 @@ html.is-mac .pl-titlebar {
   align-items: center;
   min-width: 74px;
 }
+/* 整块可点：仅指针提示，不加任何 hover 视觉效果（含文字）；
+   鼠标点击聚焦不显示焦点环，键盘聚焦保留 */
+.pl-actor-clickable { cursor: pointer; }
+.pl-actor-clickable:focus:not(:focus-visible) { outline: none; }
 .pl-avatar-box {
   width: 44px;
   height: 44px;
   border-radius: 50%;
   overflow: hidden;
-  background: hsla(0, 0%, 100%, 0.06);
-}
-.pl-avatar-btn {
-  padding: 0;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  border-radius: 50%;
+  background: rgba(var(--hg-ink), 0.06);
 }
 .pl-avatar {
   width: 100%;
@@ -548,7 +652,7 @@ html.is-mac .pl-titlebar {
 .pl-actor-name {
   margin-top: 12px;
   max-width: 72px;
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-family: 'PingFang SC', sans-serif;
   font-size: 13px;
   font-weight: 500;
@@ -558,22 +662,10 @@ html.is-mac .pl-titlebar {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pl-actor-name-link {
-  padding: 0;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  font: inherit;
-  color: hsla(0, 0%, 100%, 0.95);
-  transition: color 0.15s ease-out;
-}
-.pl-actor-name-link:hover {
-  color: #fa7705;
-}
 .pl-actor-role {
   margin-top: 4px;
   max-width: 72px;
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   font-family: 'PingFang SC', sans-serif;
   font-size: 12px;
   font-weight: 400;
@@ -596,13 +688,19 @@ html.is-mac .pl-titlebar {
   height: 46px;
   overflow-x: auto;
   scrollbar-width: none;
+  /* 尾部预留与右箭头等宽的滚动缓冲区：容器自身 padding 计入可滚动区域，
+     滚到最末时最后一组标签恰好停在箭头左侧，完整可见不被遮罩挡住 */
+  padding-right: 36px;
+  /* 程序化滚动（切组自动定位）时给两端箭头留出避让区（略大于箭头宽 36） */
+  scroll-padding-left: 40px;
+  scroll-padding-right: 40px;
 }
 .pl-seg-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .pl-seg {
   padding: 0;
   background: transparent;
   border: none;
-  color: #fff;
+  color: var(--hg-text-strong);
   font-family: 'PingFang SC', sans-serif;
   font-size: 16px;
   font-weight: 400;
@@ -614,9 +712,39 @@ html.is-mac .pl-titlebar {
 }
 .pl-seg:hover { opacity: 0.95; }
 .pl-seg-active {
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   font-weight: 500;
   opacity: 1;
+}
+
+/* 左右切组箭头（对齐原站「上一组选集/下一组选集」）：绝对定位压住标签条两端，
+   渐变遮罩融入侧栏底色 #0f0f0f，标签滚到箭头下方自然淡出；
+   右箭头常驻（分段>1 时），左箭头仅标签条滚离起点后由 JS 条件渲染 */
+.pl-seg-arrow {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  width: 36px;
+  height: 46px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: rgba(var(--hg-ink), 0.4);
+  cursor: pointer;
+  transition: color 0.2s ease-out;
+}
+.pl-seg-arrow:hover { color: rgba(var(--hg-ink), 0.95); }
+.pl-seg-arrow-left {
+  left: 0;
+  justify-content: flex-start;
+  background: linear-gradient(90deg, var(--hg-panel) 45%, rgba(15, 15, 15, 0));
+}
+.pl-seg-arrow-right {
+  right: 0;
+  justify-content: flex-end;
+  background: linear-gradient(270deg, var(--hg-panel) 45%, rgba(15, 15, 15, 0));
 }
 
 /* 选集网格 */
@@ -632,10 +760,10 @@ html.is-mac .pl-titlebar {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: hsla(0, 0%, 100%, 0.08);
+  background-color: rgba(var(--hg-ink), 0.08);
   border: none;
   border-radius: 8px;
-  color: #fff;
+  color: var(--hg-text-strong);
   font-family: 'PingFang SC', sans-serif;
   font-size: 16px;
   font-weight: 400;
@@ -645,7 +773,7 @@ html.is-mac .pl-titlebar {
   overflow: hidden;
 }
 .pl-episode:hover:not(:disabled) {
-  background-color: hsla(0, 0%, 100%, 0.16);
+  background-color: rgba(var(--hg-ink), 0.16);
 }
 .pl-episode-active {
   background-color: rgba(250, 119, 5, 0.1);
@@ -665,7 +793,7 @@ html.is-mac .pl-titlebar {
   top: 0;
   width: 22px;
   height: 16px;
-  background-color: hsla(0, 0%, 100%, 0.07);
+  background-color: rgba(var(--hg-ink), 0.07);
   border-top-left-radius: 8px;
   border-bottom-right-radius: 8px;
   display: flex;
@@ -703,7 +831,7 @@ html.is-mac .pl-titlebar {
   width: 100%;
   border-radius: 8px;
   overflow: hidden;
-  background: hsla(0, 0%, 100%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
 }
 .pl-card-cover {
   width: 100%;
@@ -725,7 +853,7 @@ html.is-mac .pl-titlebar {
 }
 .pl-card-title {
   margin-top: 8px;
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   font-family: 'PingFang SC', sans-serif;
   font-size: 14px;
   font-weight: 500;
@@ -742,24 +870,7 @@ html.is-mac .pl-titlebar {
   overflow: hidden;
   row-gap: 8px;
 }
-.pl-card-tag {
-  display: flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 4px;
-  margin-right: 6px;
-  background: hsla(0, 0%, 88%, 0.06);
-  border-radius: 6px;
-  font-family: 'PingFang SC', sans-serif;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 16px;
-  color: hsla(0, 0%, 100%, 0.5);
-  opacity: 0.8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* 推荐卡标签：规格同 meta.css 的 .hg-tag--mini（与演员卡同款），无需再声明 */
 
 /* 全屏时撑满 */
 .pl-stage:fullscreen {
@@ -771,3 +882,1049 @@ html.is-mac .pl-titlebar {
 .pl-stage:fullscreen .pl-video {
   height: 100%;
 }
+
+/* ===== 清屏开关（对齐原站 pc-_NbR8c：文字 18px/500 + 26×16 滑轨，激活 #ff8500） ===== */
+.pl-clean-switch {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: hsla(0, 0%, 100%, 0.95);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-family: 'PingFang SC', 'Helvetica Neue', Helvetica, 'STHeiTi', 'Microsoft YaHei', 'WenQuanYi Micro Hei', sans-serif;
+  font-size: 18px;
+  font-weight: 500;
+  gap: 6px;
+  height: 32px;
+  justify-content: center;
+  line-height: 25px;
+  padding: 0;
+  white-space: nowrap;
+}
+.pl-clean-track {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 26px;
+  height: 16px;
+  border-radius: 8px;
+  background: hsla(0, 0%, 100%, 0.35);
+  /* 原站 .pc-BxXDzY 没有底色过渡：底色是瞬切，只有滑块位移是 0.15s 动画，
+     否则开关会有「先糊一层再变橙」的黏滞感 */
+}
+.pl-clean-track::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translateX(0);
+  transition: transform 0.15s;
+}
+.pl-clean-switch[aria-checked='true'] .pl-clean-track {
+  background: #ff8500;
+}
+.pl-clean-switch[aria-checked='true'] .pl-clean-track::after {
+  transform: translateX(10px);
+}
+/* 键盘可见焦点（鼠标点击不出现）：原站用浏览器默认焦点环，我方全局清了 outline，这里补回来 */
+.pl-clean-switch:focus-visible {
+  outline: 2px solid #ff8500;
+  outline-offset: 3px;
+}
+
+/* ===== 弹幕开关 + 设置 ===== */
+.pl-danmaku-ctrl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.pl-danmaku-btn {
+  position: relative;
+}
+/* 图标容器（原站 .pc-yCum2O：32×32 内主图 16×17 @left5/top7，角标 10×10 @right3/bottom6） */
+.pl-danmaku-ico {
+  position: relative;
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+.pl-danmaku-ico-main {
+  position: absolute;
+  left: 5px;
+  top: 7px;
+}
+.pl-danmaku-ico-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 6px;
+}
+/* 弹幕设置：原站无此控件，故收成按钮右上角的迷你角标，hover/展开时才显形，避免干扰控制栏观感 */
+.pl-danmaku-settings-btn {
+  position: absolute;
+  right: -3px;
+  top: -1px;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(18, 18, 18, 0.85);
+  color: hsla(0, 0%, 100%, 0.72);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.pl-danmaku-settings-btn svg {
+  width: 11px;
+  height: 11px;
+}
+.pl-danmaku-ctrl:hover .pl-danmaku-settings-btn,
+.pl-danmaku-ctrl:focus-within .pl-danmaku-settings-btn,
+.pl-danmaku-settings-btn[aria-expanded='true'] {
+  opacity: 1;
+}
+.pl-danmaku-settings-btn:hover {
+  color: #fff;
+  background: rgba(18, 18, 18, 0.95);
+}
+.pl-danmaku-panel {
+  width: 264px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pl-danmaku-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pl-danmaku-label {
+  flex: none;
+  width: 56px;
+  color: hsla(0, 0%, 100%, 0.6);
+  font-size: 13px;
+  line-height: 18px;
+}
+.pl-danmaku-value {
+  flex: none;
+  width: 38px;
+  text-align: right;
+  color: hsla(0, 0%, 100%, 0.8);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pl-danmaku-range {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: hsla(0, 0%, 100%, 0.2);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+.pl-danmaku-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  border: none;
+}
+.pl-danmaku-seg {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+.pl-danmaku-opt {
+  flex: 1;
+  height: 26px;
+  padding: 0;
+  background: hsla(0, 0%, 100%, 0.08);
+  border: none;
+  border-radius: 6px;
+  color: hsla(0, 0%, 100%, 0.6);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.pl-danmaku-opt:hover {
+  background: hsla(0, 0%, 100%, 0.16);
+  color: hsla(0, 0%, 100%, 0.95);
+}
+.pl-danmaku-opt-active {
+  background: rgba(250, 119, 5, 0.16);
+  color: #fa7705;
+}
+
+/* ===== 弹幕层（轨道滚动；暂停整层冻结；不透明度由内联 style 控制） ===== */
+.pl-danmaku {
+  position: absolute;
+  inset: 0 0 67px 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+/* 关闭弹幕＝只把这一层藏起来：引擎继续跑、弹幕继续上屏，
+   重新打开立刻可见当前时刻的弹幕（原站同款语义） */
+.pl-danmaku-off {
+  visibility: hidden;
+}
+.pl-danmaku-item {
+  position: absolute;
+  left: 0;
+  white-space: nowrap;
+  color: #fff;
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 30px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  will-change: transform;
+  animation-name: pl-danmaku-move;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes pl-danmaku-move {
+  from { transform: translateX(var(--dm-from, 800px)); }
+  to { transform: translateX(var(--dm-to, -200px)); }
+}
+.pl-danmaku-paused .pl-danmaku-item {
+  animation-play-state: paused;
+}
+/* 自己发的弹幕（本地待审核台账上屏）：整条弹幕套一圈**灰色**药丸描边（不用品牌色），
+   文字用 flex 居中对齐药丸，避免 22px 行高 + border 造成视觉偏上；审核通过后随台账一起消失。
+   box-sizing:border-box + height 30px → 连边框在内总高 30px，仍落在 34px 轨道内不压上下轨 */
+.pl-danmaku-item.pl-danmaku-mine {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.34);
+  color: #fff;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+/* ===== 发弹幕输入框（控制栏内的圆角矩形：与评论输入框/搜索框同一语汇 = radius 8px，
+   无发送按钮，回车发送）；高度 32px 对齐控制栏行高与播放键 ===== */
+.pl-dm-composer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  width: clamp(160px, 20vw, 260px);
+  margin-left: 16px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+/* 聚焦/悬停只提亮底色，边框保持常值不变（用户明确要求边框不要变） */
+.pl-dm-composer:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.pl-dm-composer:focus-within {
+  background: rgba(255, 255, 255, 0.14);
+}
+.pl-dm-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  line-height: 32px;
+}
+.pl-dm-input::placeholder {
+  color: rgba(255, 255, 255, 0.55);
+}
+/* 评论置顶的「我的待审核」卡片：左侧品牌色细边，和官方评论区分 */
+.pl-comment-mine {
+  border-left: 2px solid var(--hg-brand, #ff7e0d);
+  padding-left: 10px;
+}
+.pl-comment-mine .pl-comment-name {
+  color: var(--hg-brand-strong, #fa7705);
+}
+.pl-comment-badge {
+  margin-left: 0;
+}
+
+/* ===== 画面互动浮层（原站 pc-FkF0Yr：右下竖排，58×62 按钮 + 46px 图标 + 12px 计数） ===== */
+.pl-social {
+  position: absolute;
+  right: 16px;
+  bottom: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 4;
+}
+.pl-social-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 62px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: hsla(0, 0%, 100%, 0.95);
+  cursor: pointer;
+}
+.pl-social-btn svg {
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35));
+  transition: transform 0.15s ease-out;
+}
+.pl-social-btn:hover svg {
+  transform: scale(1.08);
+}
+/* 按下反馈：图标回缩 + 计数淡一点（放在 hover 之后，按住时压过 hover 的放大） */
+.pl-social-btn:active svg {
+  transform: scale(0.86);
+}
+.pl-social-btn:active span {
+  opacity: 0.72;
+}
+/* 开启态回弹：收藏/点赞点下去那一刻图标先缩后弹（很轻，不夸张） */
+.pl-social-btn-on svg {
+  animation: hg-social-pop 0.28s cubic-bezier(0.2, 0.8, 0.3, 1.25);
+}
+@keyframes hg-social-pop {
+  0% { transform: scale(0.86); }
+  60% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+.pl-social-btn span {
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+/* 分享面板：贴按钮左侧弹出（原站 .pc-gCTSXT 定位 = 卡片 264×142，right 边距按钮 12px、
+   底边比按钮低 13px）；底色/模糊/无边框/圆角/阴影统一来自 .pl-popover */
+.pl-share {
+  position: relative;
+}
+.pl-share-panel {
+  right: calc(100% + 12px);
+  bottom: -13px;
+  width: 264px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pl-share-title {
+  color: hsla(0, 0%, 100%, 0.9);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.pl-share-link {
+  color: hsla(0, 0%, 100%, 0.45);
+  font-size: 12px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-share-copy {
+  height: 34px;
+  background: #fa7705;
+  border: none;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.pl-share-copy:hover {
+  background: #ff8500;
+}
+.pl-share-fallback {
+  height: 30px;
+  padding: 0 8px;
+  background: hsla(0, 0%, 100%, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  color: hsla(0, 0%, 100%, 0.8);
+  font-size: 12px;
+}
+
+/* ===== 侧栏 详情/评论 Tab：对齐原站 .pc-zqGpd4 =====
+   原站实测：sticky top:0 / z:2 / bg rgb(15,15,15) / padding 16px 0（净高 62）/
+   gap 26 / 字号 20px；未选中 rgba(255,255,255,.4) weight400，选中 rgba(255,255,255,.9) weight500；
+   **没有**下划线或指示条，选中只靠字重+亮度。 */
+.pl-side-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  box-sizing: border-box;
+  /* 上下 16px 留白算进吸顶块自身：sticky 从滚动视口 0 处开始、整块同色底，
+     滚动内容只会在它下面经过，不会从它上方漏出 */
+  height: 62px;
+  padding: 16px 0;
+  flex: none;
+  background: var(--hg-panel);
+}
+.pl-side-tab {
+  position: relative;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: rgba(var(--hg-ink), 0.4);
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 30px;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+/* hover 只对未选中的 tab 生效：否则 :hover(0,2,0) 会压过 .pl-side-tab-active(0,1,0)，
+   鼠标停在当前 tab 上会让它从 .9 掉回 .8（选中态不该被 hover 拉暗） */
+.pl-side-tab:not(.pl-side-tab-active):hover {
+  color: rgba(var(--hg-ink), 0.8);
+}
+.pl-side-tab.pl-side-tab-active {
+  color: rgba(var(--hg-ink), 0.9);
+  font-weight: 500;
+}
+.pl-top {
+  margin-top: 12px;
+}
+
+/* ===== 播放页评论项（照原站 article.pc-AUpIJu 实测结构） =====
+   ① 作者行 h16、pl 32，头像 absolute left0 top0 24×24 圆，名字 12px/.5
+   ② 正文 pl 32、mt 8、14/22、.95、pre-wrap
+   ③ 操作行 ml 32、mt 8、h24、gap 12、12px（time .5 / 回复 .7 / 赞右对齐）
+   ④ 回复区 ml 44、mt 12 */
+.pl-comment {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.pl-comment-author {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 16px;
+  padding-left: 32px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.pl-comment-avatar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background: rgba(var(--hg-ink), 0.12);
+}
+.pl-comment-name {
+  color: rgba(var(--hg-ink), 0.5);
+  font-size: 12px;
+  line-height: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pl-comment-text {
+  margin: 8px 0 0;
+  padding-left: 32px;
+  color: rgba(var(--hg-ink), 0.95);
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.pl-comment-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 24px;
+  margin: 8px 0 0 32px;
+  color: rgba(var(--hg-ink), 0.5);
+  font-size: 12px;
+  line-height: 16px;
+}
+.pl-comment-time {
+  flex: none;
+}
+.pl-comment-reply,
+.pl-reply-btn {
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: rgba(var(--hg-ink), 0.7);
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.pl-comment-reply:hover,
+.pl-reply-btn:hover {
+  color: rgba(var(--hg-ink), 0.95);
+}
+/* 点赞：原站 <small> 心形 12 + 数字，右对齐 */
+.pl-comment-like {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: rgba(var(--hg-ink), 0.5);
+  font-size: 12px;
+  line-height: 16px;
+}
+.pl-comment-like img {
+  width: 12px;
+  height: 12px;
+  display: block;
+  opacity: 0.5;
+}
+/* 正文内表情（原站 img.dragon-emoji：1.2em、middle、左右 2px） */
+.pl-emoji {
+  width: 1.2em;
+  height: 1.2em;
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 2px;
+}
+
+/* ===== 评论二级回复（原站 .pc-HwCU5p：缩进 44px、行 flex gap8、头像 24 圆） ===== */
+.pl-replies {
+  /* 44px 缩进 = 主评论头像 24 + gap 20，与回复头像列对齐 */
+  margin: 12px 0 0 44px;
+}
+.pl-replies-toggle {
+  display: block;
+  padding: 0;
+  background: transparent;
+  border: none;
+  /* 原站 .pc-1-7gXT 实测 color: rgba(255,255,255,.5) */
+  color: rgba(var(--hg-ink), 0.5);
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.pl-replies-toggle:hover { color: rgba(var(--hg-ink), 0.8); }
+.pl-replies-list {
+  display: flex;
+  flex-direction: column;
+  /* 原站 .pc-YkeYWF gap:8 */
+  gap: 8px;
+  margin-top: 10px;
+}
+.pl-reply {
+  display: flex;
+  gap: 8px;
+}
+.pl-reply-avatar {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(var(--hg-ink), 0.12);
+  object-fit: cover;
+  display: block;
+}
+.pl-reply-main { flex: 1; min-width: 0; }
+.pl-reply-name {
+  display: block;
+  color: rgba(var(--hg-ink), 0.5);
+  font-size: 12px;
+  line-height: 16px;
+}
+.pl-reply-text {
+  margin: 8px 0 0;
+  color: rgba(var(--hg-ink), 0.95);
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.pl-reply-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  color: rgba(var(--hg-ink), 0.4);
+  font-size: 12px;
+  line-height: 16px;
+}
+.pl-replies-status {
+  color: rgba(var(--hg-ink), 0.4);
+  font-size: 12px;
+  line-height: 16px;
+}
+.pl-replies-more {
+  align-self: flex-start;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: rgba(var(--hg-ink), 0.4);
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.pl-replies-more:hover { color: rgba(var(--hg-ink), 0.7); }
+
+/* ===== 回复输入框（展开在主评论下方，缩进对齐回复区） ===== */
+.pl-reply-composer {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pl-reply-input {
+  min-height: 56px;
+  font-size: 13px;
+  line-height: 20px;
+}
+/* 「回复」按钮的按下/展开态 */
+.pl-comment-reply:active,
+.pl-reply-btn:active {
+  transform: scale(0.94);
+}
+.pl-comment-reply-on {
+  color: var(--hg-brand, #ff7e0d);
+}
+/* 自己刚发、官方审核中的回复：名字右侧标注状态 */
+.pl-reply-pending .pl-reply-text {
+  color: rgba(var(--hg-ink), 0.8);
+}
+.pl-reply-badge {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--hg-brand-tint, rgba(255, 126, 13, 0.16));
+  color: var(--hg-brand-strong, #fa7705);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* ===== 评论表情选择器（复用官方 dragon-emoji 资源，点击插入 [名称] token） ===== */
+.pl-emoji-picker {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.pl-emoji-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  color: rgba(var(--hg-ink), 0.6);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, transform 0.1s;
+}
+.pl-emoji-btn:hover {
+  color: rgba(var(--hg-ink), 0.95);
+  background: rgba(var(--hg-ink), 0.1);
+}
+.pl-emoji-btn:active {
+  transform: scale(0.9);
+}
+.pl-emoji-panel {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  width: 292px;
+  padding: 10px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--hg-glass);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: 0 8px 28px rgba(var(--hg-shadow-ink), 0.45);
+}
+/* Tip 包裹后外层是 span.hg-tip-host，让它本身当网格项、内部按钮撑满，避免 8 列网格错位 */
+.pl-emoji-panel .hg-tip-host {
+  display: flex;
+  width: 32px;
+  height: 32px;
+}
+.pl-emoji-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 2px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s, transform 0.1s;
+}
+.pl-emoji-option:hover {
+  background: rgba(var(--hg-ink), 0.12);
+}
+.pl-emoji-option:active {
+  transform: scale(0.9);
+}
+.pl-emoji-option img {
+  width: 26px;
+  height: 26px;
+  display: block;
+}
+
+/* ===== 评论 Tab ===== */
+.pl-comments {
+  /* 尾部留白由滚动容器 .pl-sidebar 的 padding-bottom:36px 统一给，这里不再重复 */
+  padding-bottom: 0;
+}
+/* 底部固定发评论条：位于滚动区外（aside 的 flex 尾项），列表滚动时恒可见 */
+.pl-comments-footer {
+  flex: none;
+  padding: 16px 0; /* 原站 .pc-QqnUSx：上下各 16px，输入条不贴视口底边 */
+  background: var(--hg-panel);
+}
+.pl-comment-input {
+  display: block;
+  width: 100%;
+  height: 38px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  text-align: left;
+  background: rgba(var(--hg-ink), 0.08);
+  border: none;
+  border-radius: 8px;
+  color: rgba(var(--hg-ink), 0.4);
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.pl-comment-input:hover {
+  background: rgba(var(--hg-ink), 0.12);
+}
+/* 已收藏 / 已点赞：官方是「极轻渐变」的图标色 —— 收藏偏黄(#ffc53a→#ffa51c)，
+   点赞偏橙红(#ff7a3d→#ff4b26)，渐变幅度很小，只微微可察；计数取渐变中间调。
+   两个渐变在 PlayerPage 的 social 容器内以 <defs> 定义（id: hg-fav-grad / hg-like-grad）。 */
+.pl-social-btn.pl-social-fav.pl-social-btn-on svg path {
+  fill: url(#hg-fav-grad);
+  fill-opacity: 1;
+}
+.pl-social-btn.pl-social-fav.pl-social-btn-on span {
+  color: #ffb01f;
+}
+.pl-social-btn.pl-social-like.pl-social-btn-on svg path {
+  fill: url(#hg-like-grad);
+  fill-opacity: 1;
+}
+.pl-social-btn.pl-social-like.pl-social-btn-on span {
+  color: #ff5c33;
+}
+/* 发表评论：展开态输入区（侧栏底部固定） */
+.pl-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: rgba(var(--hg-ink), 0.08);
+  border-radius: 8px;
+}
+/* 富文本评论输入框（contenteditable）：最小 64px、随内容长高，到 160px 后内部滚动；
+   表情以官方表情图内联显示（.pl-emoji 用 em 定尺寸，自动跟字号） */
+.pl-composer-input {
+  width: 100%;
+  min-height: 64px;
+  max-height: 160px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: rgba(var(--hg-ink), 0.06);
+  border: none;
+  border-radius: 6px;
+  color: rgba(var(--hg-ink), 0.92);
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 13px;
+  line-height: 20px;
+  outline: none;
+  cursor: text;
+}
+.pl-composer-input-empty::before {
+  content: attr(data-placeholder);
+  color: rgba(var(--hg-ink), 0.35);
+  pointer-events: none;
+}
+.pl-composer-input:focus {
+  background: rgba(var(--hg-ink), 0.09);
+}
+.pl-composer-input::-webkit-scrollbar {
+  width: 6px;
+}
+.pl-composer-input::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(var(--hg-ink), 0.22);
+}
+.pl-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pl-composer-count {
+  margin-right: auto;
+  color: rgba(var(--hg-ink), 0.35);
+  font-size: 12px;
+}
+.pl-composer-cancel,
+.pl-composer-send {
+  height: 28px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 14px;
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pl-composer-cancel {
+  background: rgba(var(--hg-ink), 0.12);
+  color: rgba(var(--hg-ink), 0.8);
+}
+.pl-composer-send {
+  background: var(--hg-brand, #ff7e0d);
+  color: var(--hg-text-strong);
+}
+.pl-composer-send:hover:not(:disabled) {
+  background: var(--hg-brand-soft, #ff9233);
+}
+.pl-composer-send:disabled {
+  background: rgba(var(--hg-ink), 0.16);
+  color: rgba(var(--hg-ink), 0.4);
+  cursor: not-allowed;
+}
+.pl-comments-header {
+  margin-top: 20px;
+}
+.pl-comments-list {
+  display: flex;
+  flex-direction: column;
+  /* 原站列表容器 .pc-Pu9js6 gap:24 */
+  gap: 24px;
+  margin-top: 12px;
+}
+.pl-comments-status {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: rgba(var(--hg-ink), 0.4);
+  font-size: 13px;
+}
+/* 列表尾部「展开更多评论」：照原站 .pc-Zqlsvz（14px/.4/左对齐/margin-top 28）
+   尾部 36px 留白由 .pl-sidebar padding-bottom 统一给，这里不再加 margin-bottom */
+.pl-comments-more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 28px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: rgba(var(--hg-ink), 0.4);
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.pl-comments-more:hover:not(:disabled) {
+  color: rgba(var(--hg-ink), 0.7);
+}
+.pl-comments-more:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* ===== 播放页轻提示 ===== */
+.pl-toast {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 70vw;
+  padding: 10px 18px;
+  background: var(--hg-glass);
+  border: 1px solid rgba(var(--hg-ink), 0.14);
+  border-radius: 8px;
+  color: rgba(var(--hg-ink), 0.92);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 500;
+  pointer-events: none;
+  animation: pl-overlay-in 0.18s ease-out;
+}
+
+/* ===== 推荐页（推荐窗口）：整页复用播放页，仅新增上下滑动切换与「上一个/下一个」按钮 ===== */
+.pl-recommend {
+  position: relative;
+  overflow: hidden;
+}
+
+/* 切换容器：纵向滑动 + 淡入淡出（离场 0.2s → 换数据 → 入场 0.26s） */
+.pl-feed-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+}
+
+.pl-feed-view > .pl-page {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pl-feed-idle {
+  transform: translateY(0);
+  opacity: 1;
+}
+
+.pl-feed-out-up {
+  transform: translateY(-16%) scale(0.99);
+  opacity: 0;
+  transition: transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.18s linear;
+}
+
+.pl-feed-out-down {
+  transform: translateY(16%) scale(0.99);
+  opacity: 0;
+  transition: transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.18s linear;
+}
+
+/* 入场起点：新内容先停在滑出方向的另一侧（无过渡），下一帧再动 */
+.pl-feed-in-up,
+.pl-feed-in-down {
+  opacity: 0;
+  transition: none;
+}
+
+.pl-feed-in-up {
+  transform: translateY(-16%) scale(0.99);
+}
+
+.pl-feed-in-down {
+  transform: translateY(16%) scale(0.99);
+}
+
+.pl-feed-in {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+  transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.22s ease-out;
+}
+
+/* 固定切换控件：位置=画面右侧垂直居中；箭头复刻官方站那枚（16×16 / path "M6 3L11 8L6 13" /
+   stroke-width 1.6）；容器为一枚整体圆角药丸，背景改为玻璃（半透明白 + 背景模糊），无边框。
+   单按钮盒 40×44 对齐官方箭头按钮的 44px 高，两枚合成 40×88 的药丸 */
+.pl-feed-nav {
+  position: absolute;
+  top: 50%;
+  right: 24px;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  width: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  z-index: 6;
+}
+
+.pl-feed-nav-btn {
+  width: 40px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.18s ease-out, color 0.18s ease-out, opacity 0.18s ease-out;
+}
+
+.pl-feed-nav-btn svg {
+  display: block;
+  pointer-events: none;
+}
+
+.pl-feed-nav-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.pl-feed-nav-btn:active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.pl-feed-nav-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+/* 矮窗口：社交列（right:16 / bottom:96 / 4×62 / gap:12 ⇒ 占底部 380px）顶端会越过画面垂直中心，
+   药丸贴右下上移让位，保持贴右边缘并留 20px 间距，不压点赞/评论/分享 */
+@media (max-height: 920px) {
+  .pl-feed-nav {
+    top: auto;
+    bottom: 400px;
+    transform: none;
+  }
+}
+

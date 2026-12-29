@@ -1,4 +1,58 @@
 /* ===== HongguoTV 桌面版 —— 全局基础 ===== */
+/* 品牌色（红果橙）：主色 #ff7e0d / 深一档 #fa7705 / 亮一档 #ff9233。
+   所有主按钮、选中态、高亮提示统一引用这些变量，禁止再出现抖音红(#ff2c55 / #fe2c55)系。 */
+:root {
+  --hg-brand: #ff7e0d;
+  --hg-brand-strong: #fa7705;
+  --hg-brand-soft: #ff9233;
+  --hg-brand-tint: rgba(255, 126, 13, 0.16);
+}
+
+/* ===== 主题令牌（深色 / 浅色） =====
+   约定：
+   - 语义表面用 --hg-bg / -bg-window / -panel / -bg-elevated / -popover / -modal-bg / -sunken。
+   - 一切「白色 alpha」的文本 / 边框 / 淡淡的高亮底，统一写成 rgba(var(--hg-ink), alpha)：
+     深色下 --hg-ink 是白色，浅色下翻成近黑，视觉层级自动保持，无需逐条改色。
+   - 强文本（原 #fff）用 --hg-text-strong。
+   - 压在封面图 / 视频画面上的元素一律保持原样（白字 + 黑遮罩），不参与翻转。
+   - 默认深色；浅色由 html[data-theme='light'] 覆盖（data-theme 由渲染层 / preload 写入）。 */
+:root,
+html[data-theme='dark'] {
+  --hg-bg: #131414;
+  --hg-bg-window: #121212;
+  --hg-panel: #0f0f0f;
+  --hg-bg-elevated: #17181a;
+  --hg-popover: #1f2121;
+  --hg-modal-bg: #262728;
+  --hg-sunken: rgba(0, 0, 0, 0.28);
+  --hg-glass: rgba(38, 39, 41, 0.95);
+  --hg-ink: 255, 255, 255;
+  --hg-text-strong: #ffffff;
+  --hg-scrim: rgba(0, 0, 0, 0.6);
+  --hg-veil-1: rgba(19, 20, 20, 0.35);
+  --hg-veil-2: rgba(19, 20, 20, 0.72);
+  --hg-shadow-ink: 0, 0, 0;
+  color-scheme: dark;
+}
+
+html[data-theme='light'] {
+  --hg-bg: #f2f3f5;
+  --hg-bg-window: #f2f3f5;
+  --hg-panel: #ffffff;
+  --hg-bg-elevated: #f7f8fa;
+  --hg-popover: #ffffff;
+  --hg-modal-bg: #ffffff;
+  --hg-sunken: rgba(16, 18, 22, 0.05);
+  --hg-glass: rgba(255, 255, 255, 0.94);
+  --hg-ink: 20, 22, 26;
+  --hg-text-strong: #16181c;
+  --hg-scrim: rgba(0, 0, 0, 0.4);
+  --hg-veil-1: rgba(242, 243, 245, 0.55);
+  --hg-veil-2: rgba(242, 243, 245, 0.86);
+  --hg-shadow-ink: 20, 22, 26;
+  color-scheme: light;
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -10,8 +64,8 @@
 
 html,
 body {
-  background: #131414;
-  color: #fff;
+  background: var(--hg-bg);
+  color: var(--hg-text-strong);
   font-family: 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
   height: 100%;
 }
@@ -49,7 +103,7 @@ p {
 .sk {
   position: relative;
   overflow: hidden;
-  background: hsla(0, 0%, 100%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
   border-radius: 8px;
 }
 
@@ -62,7 +116,7 @@ p {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    hsla(0, 0%, 100%, 0.05) 50%,
+    rgba(var(--hg-ink), 0.05) 50%,
     transparent 100%
   );
   animation: sk-shimmer 1.4s ease-in-out infinite;
@@ -94,13 +148,6 @@ p {
 }
 
 /* 首页骨架 */
-.sk-banner {
-  width: 100%;
-  min-width: 1240px;
-  height: 440px;
-  border-radius: 0;
-}
-
 .sk-section {
   margin-top: 40px;
 }
@@ -118,25 +165,8 @@ p {
   border-radius: 8px;
 }
 
-/* 详情页骨架 */
-.sk-detail {
-  display: flex;
-  gap: 40px;
-  width: 1240px;
-  margin: 104px auto 0;
-}
-
-.sk-detail-cover {
-  flex: 0 0 auto;
-  width: 260px;
-  height: 364px;
-  border-radius: 12px;
-}
-
-.sk-detail-info {
-  flex: 1 1;
-  min-width: 0;
-}
+/* 详情页骨架已迁移为「真实组件加载态」（Skeletons.jsx 复用 dt-* 真实布局类，
+   尺寸走 detail.css 共享令牌），旧 .sk-detail 平行尺寸已删除防漂移。 */
 
 /* 演员页骨架 */
 .sk-character {
@@ -169,9 +199,9 @@ p {
   max-width: 420px;
   padding: 6px 10px;
   border-radius: 6px;
-  background: rgba(38, 39, 41, 0.95);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-  color: hsla(0, 0%, 100%, 0.9);
+  background: var(--hg-glass);
+  box-shadow: 0 4px 16px rgba(var(--hg-shadow-ink), 0.4);
+  color: rgba(var(--hg-ink), 0.9);
   font-family: 'PingFang SC';
   font-size: 12px;
   font-weight: 400;
@@ -200,6 +230,14 @@ p {
   }
 }
 
+/* :hover 残留统一清理（Tooltip.jsx clearHoverNow）：清理瞬间禁用全部过渡，
+   高亮掉落/恢复瞬时完成无动画；类在同一任务内加删，不影响正常交互动效 */
+html.hg-hover-clearing *,
+html.hg-hover-clearing *::before,
+html.hg-hover-clearing *::after {
+  transition: none !important;
+}
+
 /* ===== 关闭主窗口确认弹窗 ===== */
 .hg-modal-mask {
   position: fixed;
@@ -208,7 +246,7 @@ p {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--hg-scrim);
   -webkit-app-region: no-drag;
 }
 
@@ -216,12 +254,12 @@ p {
   width: 380px;
   padding: 24px;
   border-radius: 12px;
-  background: #262728;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  background: var(--hg-modal-bg);
+  box-shadow: 0 12px 40px rgba(var(--hg-shadow-ink), 0.5);
 }
 
 .hg-modal-title {
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-size: 16px;
   font-weight: 600;
   line-height: 24px;
@@ -229,7 +267,7 @@ p {
 
 .hg-modal-desc {
   margin-top: 8px;
-  color: hsla(0, 0%, 100%, 0.55);
+  color: rgba(var(--hg-ink), 0.55);
   font-size: 14px;
   line-height: 22px;
 }
@@ -247,15 +285,15 @@ p {
   padding: 0 16px;
   border: 0;
   border-radius: 8px;
-  background: hsla(0, 0%, 100%, 0.08);
-  color: hsla(0, 0%, 100%, 0.9);
+  background: rgba(var(--hg-ink), 0.08);
+  color: rgba(var(--hg-ink), 0.9);
   font-size: 14px;
   cursor: pointer;
   transition: background-color 0.16s ease, transform 0.1s ease;
 }
 
 .hg-modal-btn:hover {
-  background: hsla(0, 0%, 100%, 0.16);
+  background: rgba(var(--hg-ink), 0.16);
 }
 
 .hg-modal-btn:active {
@@ -273,17 +311,17 @@ p {
 
 /* ===== 打开分享链接弹窗 ===== */
 .hg-share-modal {
-  border: 1px solid hsla(0, 0%, 100%, 0.12);
+  border: 1px solid rgba(var(--hg-ink), 0.12);
 }
 
 .hg-share-input {
   width: 100%;
   margin-top: 16px;
   padding: 10px 12px;
-  border: 1px solid hsla(0, 0%, 100%, 0.16);
+  border: 1px solid rgba(var(--hg-ink), 0.16);
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.28);
-  color: hsla(0, 0%, 100%, 0.92);
+  background: var(--hg-sunken);
+  color: rgba(var(--hg-ink), 0.92);
   font-size: 13px;
   line-height: 20px;
   font-family: inherit;
@@ -292,7 +330,7 @@ p {
 }
 
 .hg-share-input::placeholder {
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
 }
 
 .hg-share-input:focus {
@@ -309,7 +347,7 @@ p {
 
 .hg-share-hint {
   margin-top: 10px;
-  color: hsla(0, 0%, 100%, 0.55);
+  color: rgba(var(--hg-ink), 0.55);
   font-size: 13px;
   line-height: 20px;
 }
@@ -317,14 +355,14 @@ p {
 .hg-share-confirm {
   margin-top: 16px;
   padding: 16px;
-  border: 1px solid hsla(0, 0%, 100%, 0.12);
+  border: 1px solid rgba(var(--hg-ink), 0.12);
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--hg-sunken);
 }
 
 .hg-share-title {
   margin: 0;
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-size: 15px;
   font-weight: 600;
   line-height: 22px;
@@ -332,7 +370,7 @@ p {
 
 .hg-share-sub {
   margin: 8px 0 0;
-  color: hsla(0, 0%, 100%, 0.55);
+  color: rgba(var(--hg-ink), 0.55);
   font-size: 13px;
   line-height: 20px;
 }

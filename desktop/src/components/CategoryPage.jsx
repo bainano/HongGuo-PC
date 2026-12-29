@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { API_BASE, resolveApiBase } from '../api.js';
 import SeriesCard from './SeriesCard.jsx';
+import Pagination from './Pagination.jsx';
 import { SkeletonGridCard } from './Skeletons.jsx';
 
 // 分类页（对照原站结构）：
@@ -19,30 +20,6 @@ async function getJSON(path) {
   const res = await fetch(API_BASE + path);
   if (!res.ok) throw new Error(`HTTP ${res.status} ${path}`);
   return res.json();
-}
-
-// 分页箭头（对照原站 pc-direction：第一页禁用上一页，最后一页禁用下一页）
-function Arrow({ dir }) {
-  const d =
-    dir === 'prev'
-      ? 'M8.123 1.89a.563.563 0 0 0-.796 0L3.615 5.602a.563.563 0 0 0 0 .796l3.712 3.712a.563.563 0 0 0 .796-.795L4.808 6l3.315-3.315a.563.563 0 0 0 0-.795'
-      : 'M3.877 10.11c.22.22.576.22.796 0l3.712-3.712a.563.563 0 0 0 0-.796L4.673 1.89a.563.563 0 0 0-.796.795L7.192 6 3.877 9.315a.563.563 0 0 0 0 .795';
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="12"
-      height="12"
-      fill="none"
-      overflow="visible"
-      preserveAspectRatio="none"
-      style={{ display: 'block' }}
-      viewBox="0 0 12 12"
-      className="rank-arrow"
-      aria-hidden="true"
-    >
-      <path fill="#fff" fillOpacity={dir === 'prev' ? '0.2' : '0.7'} fillRule="evenodd" d={d} clipRule="evenodd" />
-    </svg>
-  );
 }
 
 export default function CategoryPage({ initialType = DEFAULT_TYPE, initialTag = '', initialPage = 1, onParamsChange, onNavigate, onTitleChange, onOpen }) {
@@ -126,31 +103,6 @@ export default function CategoryPage({ initialType = DEFAULT_TYPE, initialTag = 
     window.scrollTo(0, 0);
   };
 
-  // 分页页码：≤7 页全显；更多时用窗口（1 … 当前±1 … 末页）
-  // 靠近两端时多补 1 页，避免出现 1 … 3 这种只隔一页的省略号
-  const pageItems = (() => {
-    if (totalPages <= 7) {
-      return Array.from({ length: totalPages }, (_, i) => ({
-        type: 'page',
-        page: i + 1
-      }));
-    }
-    const set = new Set([1, totalPages, page, page - 1, page + 1]);
-    if (page <= 4) [2, 3, 4].forEach((n) => set.add(n));
-    if (page >= totalPages - 3) {
-      [totalPages - 3, totalPages - 2, totalPages - 1].forEach((n) => set.add(n));
-    }
-    const sorted = [...set].filter((n) => n >= 1 && n <= totalPages).sort((a, b) => a - b);
-    const items = [];
-    let prev = 0;
-    for (const n of sorted) {
-      if (prev && n - prev > 1) items.push({ type: 'gap', key: `gap-${prev}` });
-      items.push({ type: 'page', page: n });
-      prev = n;
-    }
-    return items;
-  })();
-
   return (
     <div className="cat-root">
       {/* 背景层：920px 渐变光晕 + 深色底（类名避开首页封面的 .pc-cover，防级联冲突） */}
@@ -221,47 +173,15 @@ export default function CategoryPage({ initialType = DEFAULT_TYPE, initialTag = 
               </div>
             )}
           </div>
-          {/* 分页（对照原站 pc-pagination：上一页 / 页码 / 下一页；复用 rank-pagination 样式） */}
+          {/* 分页：全局统一组件（官网样式与窗口算法），cat-pagination 仅覆写页面级间距 */}
           {items && items.length > 0 && (
-            <nav className="rank-pagination cat-pagination" aria-label="分类分页">
-              <button
-                type="button"
-                className="rank-page rank-arrow-btn"
-                disabled={page <= 1}
-                onClick={() => gotoPage(page - 1)}
-                aria-label="上一页"
-              >
-                <Arrow dir="prev" />
-              </button>
-              {pageItems.map((it) =>
-                it.type === 'gap' ? (
-                  <span key={it.key} className="rank-page rank-page-gap" aria-hidden="true">
-                    …
-                  </span>
-                ) : (
-                  <button
-                    key={it.page}
-                    type="button"
-                    className={
-                      'rank-page' + (it.page === page ? ' rank-page-active' : '')
-                    }
-                    onClick={() => gotoPage(it.page)}
-                    aria-label={`第 ${it.page} 页`}
-                  >
-                    {it.page}
-                  </button>
-                )
-              )}
-              <button
-                type="button"
-                className="rank-page rank-arrow-btn"
-                disabled={page >= totalPages}
-                onClick={() => gotoPage(page + 1)}
-                aria-label="下一页"
-              >
-                <Arrow dir="next" />
-              </button>
-            </nav>
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              onChange={gotoPage}
+              ariaLabel="分类分页"
+              className="cat-pagination"
+            />
           )}
         </div>
       </section>

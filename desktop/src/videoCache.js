@@ -111,10 +111,13 @@ export async function getCachedVideo(episodeId, quality, seriesId) {
   return resp;
 }
 
-// 写入缓存：成功返回 true；超大或不可用返回 false（调用方回退为直接网络流）
+// 写入缓存：成功返回 true；超大或不可用返回 false。
+// 调用方必须传入「尚未消费 body」的专用 Response（只供落盘用）；
+// 不要先 await resp.blob() 再 clone —— body 被读过后 clone() 会抛 TypeError。
 export async function cacheVideo(episodeId, quality, seriesId, response, size) {
   const cache = await openCache();
   if (!cache) return false;
+  if (!response || response.bodyUsed || !response.ok) return false;
   const bytes = Number(size) || 0;
   if (bytes > ENTRY_MAX_BYTES) return false; // 超大不缓存
   const now = Date.now();
@@ -132,13 +135,53 @@ export async function cacheVideo(episodeId, quality, seriesId, response, size) {
   }
   await enforceCapacity(idx, cache, bytes);
   try {
-    await cache.put(storeUrl(k), response.clone());
+    // 直接把这份专用 Response 交给 Cache API（由 cache.put 消费 body，无需 clone）
+    await cache.put(storeUrl(k), response);
   } catch {
     return false; // 写入失败（如配额）不阻塞播放
   }
   idx[k] = { key: k, size: bytes, lastUsed: now, ts: now };
   writeIndex(idx);
   return true;
+}
+
+// 后台缓存当前集（不阻塞起播）：
+// 播放直接走 <video src=streamUrl> 的 Range 流；这里另起一条静默请求把整集写入 Cache API，
+// 供下次同集/重播零等待命中。切换集时中止上一集未完成的预缓存，避免并发抢带宽/CPU。
+let prefetchAbort = null;
+export function prefetchEpisodeCache(episodeId, quality, seriesId, url) {
+  if (typeof fetch !== 'function' || !url) return;
+  try {
+    if (prefetchAbort) prefetchAbort.abort();
+  } catch {
+    /* 忽略 */
+  }
+  const ctrl = new AbortController();
+  prefetchAbort = ctrl;
+  (async () => {
+    try {
+      const cache = await openCache();
+      if (!cache) return;
+      const k = keyFor(episodeId, quality, seriesId);
+      if (readIndex()[k]) return; // 已有缓存（另一路径刚写完）
+      const resp = await fetch(url, { signal: ctrl.signal });
+      if (!resp.ok) return;
+      const bytes = Number(resp.headers.get('content-length')) || 0;
+      if (bytes > ENTRY_MAX_BYTES) {
+        try {
+          await resp.body?.cancel();
+        } catch {
+          /* 忽略 */
+        }
+        return;
+      }
+      await cacheVideo(episodeId, quality, seriesId, resp, bytes);
+    } catch {
+      /* 后台预缓存失败不影响播放（可能是切集主动中止） */
+    } finally {
+      if (prefetchAbort === ctrl) prefetchAbort = null;
+    }
+  })();
 }
 
 // 可选：清空全部缓存（供“清除缓存”类功能使用）

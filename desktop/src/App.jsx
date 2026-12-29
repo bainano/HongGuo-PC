@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import Navbar from './components/Navbar.jsx';
 import NavTools from './components/NavTools.jsx';
 import ShareLinkModal from './components/ShareLinkModal.jsx';
@@ -8,40 +8,85 @@ import SectionRail from './components/SectionRail.jsx';
 import CategoryPage from './components/CategoryPage.jsx';
 import RankPage from './components/RankPage.jsx';
 import DetailPage from './components/DetailPage.jsx';
+// 全部热评页：路由级懒加载（首次进入才拉取该页代码块）
+const ReviewsPage = lazy(() => import('./components/ReviewsPage.jsx'));
 import PlayerPage from './components/PlayerPage.jsx';
+import RecommendPage from './components/RecommendPage.jsx';
+import LoginHost from './components/LoginModal.jsx';
+import { openLoginModalLocal, syncAuthFromServer } from './auth.js';
 import CharacterPage from './components/CharacterPage.jsx';
 import SearchPage from './components/SearchPage.jsx';
-import HomeBanner from './components/HomeBanner.jsx';
+import MinePage from './components/MinePage.jsx';
+import SettingsWindow from './components/SettingsWindow.jsx';
 import { SkeletonRails } from './components/Skeletons.jsx';
-import { fetchBanners, fetchHome } from './api.js';
+import { fetchHome } from './api.js';
 import { parseHash, normalizeEntry, entryToHash } from './router.js';
+import { useSettings } from './appSettings.js';
 
-// 从 URL 查询参数解析播放窗口参数（?player=1&seriesId=X&episodeId=Y）
-function parsePlayerQuery() {
+// 从 URL 查询参数解析「独立窗口」参数：
+//   播放窗口 ?player=1&seriesId=X&episodeId=Y
+//   推荐窗口 ?recommend=1
+//   设置窗口 ?settings=1
+function parseWindowQuery() {
   try {
     const sp = new URLSearchParams(window.location.search);
     if (sp.get('player') === '1') {
       return {
-        playerMode: true,
+        mode: 'player',
         seriesId: sp.get('seriesId') || null,
-        episodeId: sp.get('episodeId') || null
+        episodeId: sp.get('episodeId') || null,
+        // 起播秒数：开关切换接力进度时由主进程带上，普通打开为 0
+        startTime: Number(sp.get('startTime')) || 0
       };
     }
+    if (sp.get('recommend') === '1') {
+      return {
+        mode: 'recommend',
+        seriesId: null,
+        episodeId: null,
+        // 关掉「在主窗口内播放」时把主窗口正在看的那一部交接过来，避免推荐窗从第一条重来
+        startSeriesId: sp.get('startSeriesId') || null
+      };
+    }
+    if (sp.get('settings') === '1') {
+      return { mode: 'settings', seriesId: null, episodeId: null };
+    }
   } catch (_) {}
-  return { playerMode: false, seriesId: null, episodeId: null };
+  return { mode: null, seriesId: null, episodeId: null };
 }
 
 export default function App() {
-  const playerQuery = parsePlayerQuery();
+  const query = parseWindowQuery();
+
+  // 全窗口统一的账号态同步：登录/退出只在主窗口发生，完成后主进程广播 auth:changed，
+  // 其余窗口（设置窗、播放窗、推荐窗）据此重新拉一次后端登录态（回拉不再广播，避免回环）。
+  useEffect(() => {
+    const c = window.hgWin;
+    if (!c || !c.onAuthChanged) return undefined;
+    return c.onAuthChanged(() => {
+      syncAuthFromServer();
+    });
+  }, []);
 
   // 独立播放窗口模式：仅渲染标题栏 + PlayerPage，不带导航栏
-  if (playerQuery.playerMode) {
+  if (query.mode === 'player') {
     return (
       <PlayerWindowApp
-        seriesId={playerQuery.seriesId}
-        episodeId={playerQuery.episodeId}
+        seriesId={query.seriesId}
+        episodeId={query.episodeId}
+        startTime={query.startTime || 0}
       />
     );
+  }
+
+  // 独立推荐窗口模式：同一套窗口外壳 + 推荐页
+  if (query.mode === 'recommend') {
+    return <RecommendWindowApp startSeriesId={query.startSeriesId} />;
+  }
+
+  // 设置窗口模式：侧边栏 + 内容区（自绘标题栏与三键，不带导航栏）
+  if (query.mode === 'settings') {
+    return <SettingsWindow />;
   }
 
   return <MainApp />;
@@ -49,18 +94,20 @@ export default function App() {
 
 // 独立播放窗口外壳：共享标题栏（logo 回主窗口 + 前进/后退/刷新 + 窗口控制）+ 播放器页面。
 // 播放历史栈：推荐区换剧、主窗口在已有播放窗口中打开新剧，均压栈；标题栏箭头快速切换。
-function PlayerWindowApp({ seriesId, episodeId }) {
+function PlayerWindowApp({ seriesId, episodeId, startTime = 0 }) {
   // 历史栈（可变对象，配合 histState 驱动渲染）
   const histRef = useRef(null);
   if (histRef.current === null) {
     histRef.current = {
-      stack: [{ seriesId, episodeId }],
+      stack: [{ seriesId, episodeId, startTime }],
       idx: 0
     };
   }
-  const [cur, setCur] = useState({ seriesId, episodeId });
+  const [cur, setCur] = useState({ seriesId, episodeId, startTime });
   const [histState, setHistState] = useState({ canBack: false, canForward: false });
   const [refreshKey, setRefreshKey] = useState(0);
+  // 当前播放内容名称：标题栏绝对居中显示「播放XXX」
+  const [seriesTitle, setSeriesTitle] = useState('');
 
   const syncHist = () => {
     const h = histRef.current;
@@ -76,6 +123,7 @@ function PlayerWindowApp({ seriesId, episodeId }) {
     h.stack.push(entry);
     h.idx = h.stack.length - 1;
     setCur(entry);
+    setSeriesTitle('');
     syncHist();
   };
 
@@ -95,10 +143,11 @@ function PlayerWindowApp({ seriesId, episodeId }) {
       const sid = payload.seriesId ? String(payload.seriesId) : null;
       if (!sid) return;
       const eid = payload.episodeId ? String(payload.episodeId) : null;
+      const st = Number(payload.startTime) > 0 ? Number(payload.startTime) : 0;
       const h = histRef.current;
       const top = h.stack[h.idx];
-      if (top && top.seriesId === sid && top.episodeId === eid) return;
-      pushEntry({ seriesId: sid, episodeId: eid });
+      if (top && top.seriesId === sid && top.episodeId === eid && st === 0) return;
+      pushEntry({ seriesId: sid, episodeId: eid, startTime: st });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -119,6 +168,7 @@ function PlayerWindowApp({ seriesId, episodeId }) {
   };
 
   // logo：最小化播放窗口并聚焦主窗口
+  // （tooltip 的前置同步关闭由 Tip 宿主的 onClickCapture 统一处理，见 Tooltip.jsx）
   const onLogoClick = () => {
     const c = window.hgWin;
     if (c && c.minimizeAndFocusMain) c.minimizeAndFocusMain();
@@ -136,6 +186,7 @@ function PlayerWindowApp({ seriesId, episodeId }) {
   return (
     <div className="pl-win-root">
       <TitleBar
+        title={seriesTitle}
         onLogoClick={onLogoClick}
         canGoBack={histState.canBack}
         canGoForward={histState.canForward}
@@ -147,9 +198,59 @@ function PlayerWindowApp({ seriesId, episodeId }) {
         key={`${cur.seriesId}-${cur.episodeId || 'ep1'}-r${refreshKey}`}
         seriesId={cur.seriesId}
         episodeId={cur.episodeId}
+        startTime={cur.startTime || 0}
         onOpen={onOpen}
         onOpenCharacter={onOpenCharacter}
+        onTitle={setSeriesTitle}
       />
+      {/* 登录弹窗：播放页互动（收藏/点赞/评论）未登录时唤起 */}
+      <LoginHost />
+    </div>
+  );
+}
+
+// 独立推荐窗口外壳：与播放窗口完全同一套标题栏 + 窗口控制，
+// 标题固定「推荐」；标题栏后退/前进映射为「上一个 / 下一个」推荐。
+function RecommendWindowApp({ startSeriesId = null }) {
+  const feedRef = useRef(null);
+  const [navState, setNavState] = useState({ canBack: false, canForward: true });
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  // logo：最小化推荐窗口并聚焦主窗口（与播放窗口同款行为）
+  const onLogoClick = () => {
+    const c = window.hgWin;
+    if (c && c.minimizeAndFocusMain) c.minimizeAndFocusMain();
+  };
+  // 演员入口：聚焦主窗口并在主窗口中打开演员详情页
+  const onOpenCharacter = (id) => {
+    const c = window.hgWin;
+    if (c && c.openCharacterInMain) c.openCharacterInMain(id);
+  };
+
+  return (
+    <div className="pl-win-root">
+      <TitleBar
+        title="推荐"
+        onLogoClick={onLogoClick}
+        canGoBack={navState.canBack}
+        canGoForward={navState.canForward}
+        onBack={() => feedRef.current && feedRef.current.prev()}
+        onForward={() => feedRef.current && feedRef.current.next()}
+        onRefresh={() => setRefreshKey((k) => k + 1)}
+      />
+      <RecommendPage
+        key={`recommend-r${refreshKey}`}
+        ref={feedRef}
+        startSeriesId={startSeriesId}
+        onNavState={setNavState}
+        onOpenCharacter={onOpenCharacter}
+        // 上报当前在看的那一部：主窗口把开关切到「开」时据此接回同一部
+        onCurrentChange={(id) => {
+          const c = window.hgWin;
+          if (c && c.reportRecommendCurrent) c.reportRecommendCurrent(id);
+        }}
+      />
+      <LoginHost />
     </div>
   );
 }
@@ -165,11 +266,11 @@ function MainApp() {
   routeRef.current = route;
   const {
     view, activeNav, catType, catTag, catPage, rankType, rankPage,
-    detailId, characterId, playerSeriesId, playerEpisodeId, searchKeyword, searchPage
+    detailId, reviewsId, characterId, playerSeriesId, playerEpisodeId, playerStartTime,
+    recommendStartId, searchKeyword, searchPage, mineTab
   } = route;
 
   const [sections, setSections] = useState(null);
-  const [banners, setBanners] = useState(null); // 首页 Banner 推荐剧位（官方首页大轮播）
   const [error, setError] = useState(null);
   // 导航不透明度：随页面滚动 0 → 1（0~240px 线性渐变）
   const [navOpacity, setNavOpacity] = useState(0);
@@ -180,6 +281,9 @@ function MainApp() {
   const [rankTitleHidden, setRankTitleHidden] = useState(false);
   // 刷新计数：标题栏刷新按钮按下时 +1，各页面 key 带上该值实现重挂载刷新
   const [refreshKey, setRefreshKey] = useState(0);
+  // 设置：持久化在主进程，「在主窗口内播放」决定播放/推荐的落地方式（开=主窗口内路由页）
+  const settings = useSettings();
+  const playInMain = Boolean(settings.playback.inMainWindow);
 
   // ===== 浏览器历史（标题栏后退/前进箭头 + 网页版浏览器前进/后退）=====
   // history.state = { hgId, maxId, entry, scrollY }；
@@ -251,6 +355,8 @@ function MainApp() {
   // 页内参数变化（分类/榜单/搜索翻页与 tab、播放页换集）：仅替换当前地址，不压栈
   const replaceEntry = (partial) => {
     const entry = normalizeEntry({ ...routeRef.current, ...partial });
+    // 换集/换剧时丢弃上一次接力的起播秒数，避免把旧进度套到新一集上
+    if ('playerEpisodeId' in partial || 'playerSeriesId' in partial) entry.playerStartTime = 0;
     if (entryToHash(entry) === entryToHash(routeRef.current)) return;
     const h = histRef.current;
     window.history.replaceState(
@@ -267,38 +373,11 @@ function MainApp() {
       .catch((e) => setError(e.message));
   }, [refreshKey]);
 
-  // 首页 Banner 推荐剧位（/api/banners）：与栏目数据并行拉取，失败不阻塞首页
-  useEffect(() => {
-    let alive = true;
-    let retryTimer = null;
-    const load = async (attempt = 0) => {
-      try {
-        const list = await fetchBanners();
-        // 后端刚启动时可能还没抓完官方首页，首次拿到空列表时延迟重试一次，
-        // 避免冷启动阶段（尤其是打包版）首页 Banner 区整块不出现
-        if (alive && Array.isArray(list) && list.length === 0 && attempt === 0) {
-          retryTimer = setTimeout(() => {
-            if (alive) load(1);
-          }, 1200);
-          return;
-        }
-        if (alive) setBanners(Array.isArray(list) ? list : []);
-      } catch {
-        if (alive) setBanners([]);
-      }
-    };
-    load();
-    return () => {
-      alive = false;
-      if (retryTimer) clearTimeout(retryTimer);
-    };
-  }, [refreshKey]);
-
   // 标题隐藏阈值（判断式，完全滑入固定导航 64px 下方即不可见）：
-  // 榜单 hero 标题底 186px（顶 141 + 高 45）→ scrollY > 122
+  // 榜单 hero 标题底 194px（顶 155 + 高 39）→ scrollY > 130
   // 分类类型 tab 底 166px（margin-top 134 + 高 32）→ scrollY > 102
   useEffect(() => {
-    const RANK_TITLE_HIDE_SCROLL_Y = 186 - 64;
+    const RANK_TITLE_HIDE_SCROLL_Y = 194 - 64;
     const CAT_TITLE_HIDE_SCROLL_Y = 166 - 64;
     let saveTimer = null;
     const onScroll = () => {
@@ -353,6 +432,9 @@ function MainApp() {
     if (next === 'detail') {
       if (!type) return;
       partial = { view: 'detail', detailId: String(type) };
+    } else if (next === 'reviews') {
+      if (!type) return;
+      partial = { view: 'reviews', reviewsId: String(type) };
     } else if (next === 'player') {
       if (!type) return;
       partial = {
@@ -363,6 +445,15 @@ function MainApp() {
     } else if (next === 'character') {
       if (!type) return;
       partial = { view: 'character', characterId: String(type) };
+    } else if (next === 'recommend') {
+      // 推荐页：默认在独立窗口打开（与播放窗口同族外壳）；
+      // 开启「在主窗口内播放」后改为应用内路由页；纯网页版无窗口能力同样回退到应用内
+      const bridge = window.hgWin;
+      if (bridge && bridge.openRecommend && !playInMain) {
+        bridge.openRecommend();
+        return;
+      }
+      partial = { view: 'recommend' };
     } else if (next === 'search') {
       const kw = type ? String(type) : '';
       if (!kw) return;
@@ -378,6 +469,11 @@ function MainApp() {
       partial = { view: 'rank', rankType: type || rankType, rankPage: 1 };
     } else if (next === 'home') {
       partial = { view: 'home' };
+    } else if (next === 'mine') {
+      partial = {
+        view: 'mine',
+        mineTab: ['likes', 'history'].includes(String(type)) ? String(type) : 'favorites'
+      };
     } else {
       return;
     }
@@ -408,6 +504,97 @@ function MainApp() {
     });
   }, []);
 
+  // 「在主窗口内播放」：主进程把已开的独立播放窗/推荐窗收回主窗口时投递接管指令
+  useEffect(() => {
+    const c = window.hgWin;
+    if (!c) return undefined;
+    const offPlay = c.onPlayInMain
+      ? c.onPlayInMain((payload) => {
+          const sid = payload && payload.seriesId ? String(payload.seriesId) : '';
+          if (!sid) return;
+          // 直接落路由并带上起播秒数（navigateRef 那条出口不带进度），从播放窗原来的位置续播
+          pushEntry(
+            normalizeEntry({
+              view: 'player',
+              playerSeriesId: sid,
+              playerEpisodeId: payload.episodeId ? String(payload.episodeId) : null,
+              playerStartTime: Number(payload.startTime) > 0 ? Number(payload.startTime) : 0
+            })
+          );
+        })
+      : null;
+    const offRec = c.onOpenRecommendInMain
+      // 接管推荐窗时必须直接落到路由，不能再走 onNavigate('recommend')：
+      // 那条分支按当时的 playInMain 决定是否新开窗口，而该指令与 settings:changed 几乎同时到达，
+      // 渲染层此刻可能还没切到新设置值，会误判成"仍要开独立窗"→ 收回的窗口被重新创建一遍。
+      // seriesId = 推荐窗当时正在看的那一部，接过来落到同一部而不是从第一条重来。
+      ? c.onOpenRecommendInMain((payload) =>
+          pushEntry(
+            normalizeEntry({
+              view: 'recommend',
+              recommendStartId: payload && payload.seriesId ? String(payload.seriesId) : null
+            })
+          )
+        )
+      : null;
+    // 关闭「在主窗口内播放」且主窗口正在播放：主进程已把内容交回独立播放窗，
+    // 这里退出播放路由回到该剧详情页（history.replace，不留一个「重复播放」的历史条目）
+    const offExit = c.onExitPlayer
+      ? c.onExitPlayer((payload) => {
+          const sid =
+            payload && payload.seriesId ? String(payload.seriesId) : routeRef.current.playerSeriesId;
+          if (sid) navigateRef.current('detail', sid);
+          else navigateRef.current('home');
+        })
+      : null;
+    return () => {
+      if (offPlay) offPlay();
+      if (offRec) offRec();
+      if (offExit) offExit();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 关掉「在主窗口内播放」时，主窗口若正停在推荐页，就把当前这一部交接给独立推荐窗，
+  // 主窗口退回首页（与播放页的移交对称：内容跟着开关走，而不是留在原地不动）。
+  // 放在渲染层做是因为「主窗口现在显示的是哪一页」只有这里知道（主进程只跟踪播放态）。
+  const prevPlayInMainRef = useRef(playInMain);
+  const recommendCurrentRef = useRef(null);
+  useEffect(() => {
+    const prev = prevPlayInMainRef.current;
+    prevPlayInMainRef.current = playInMain;
+    if (!prev || playInMain) return;
+    if (routeRef.current.view !== 'recommend') return;
+    const c = window.hgWin;
+    if (!c || !c.openRecommend) return;
+    c.openRecommend(recommendCurrentRef.current || '');
+    navigateRef.current('home');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playInMain]);
+
+  // 登录弹窗统一在主窗口：独立窗口（设置窗/播放窗/推荐窗）点登录后，主进程把主窗口提到前台
+  // 并投递 app:open-login，由这里在本地弹出唯一的登录框（不广播，避免再次转发回主进程）
+  useEffect(() => {
+    const c = window.hgWin;
+    if (!c || !c.onOpenLogin) return undefined;
+    return c.onOpenLogin((payload) => {
+      openLoginModalLocal(payload && payload.intent ? String(payload.intent) : null);
+    });
+  }, []);
+
+  // 主窗口内播放中标记：主进程据此在关窗时弹「当前有内容正在播放」确认
+  const playingInMain = view === 'player' && Boolean(playerSeriesId);
+  useEffect(() => {
+    const c = window.hgWin;
+    if (!c || !c.reportPlaying) return undefined;
+    c.reportPlaying(playingInMain);
+    return () => {
+      try {
+        c.reportPlaying(false);
+      } catch (_) {}
+    };
+  }, [playingInMain]);
+
   // 主窗口关闭确认：存在活跃播放窗口时，主进程拦截 close 并转发到此弹窗
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   // 「打开分享链接」弹窗：粘贴手机红果 APP 分享链接 → 解析 → 直达剧集/选集
@@ -418,10 +605,11 @@ function MainApp() {
     return c.onConfirmClose(() => setCloseConfirmOpen(true));
   }, []);
 
-  // 播放入口：桌面端打开独立播放窗口；网页版无窗口能力，走应用内播放页路由
+  // 播放入口：默认打开独立播放窗口；
+  // 开启「在主窗口内播放」后（或纯网页版无窗口能力）走应用内播放页路由
   const onPlay = (seriesId, episodeId) => {
     const c = window.hgWin;
-    if (c && c.openPlayer) {
+    if (c && c.openPlayer && !playInMain) {
       c.openPlayer(seriesId, episodeId || null);
     } else {
       onNavigate('player', seriesId, episodeId);
@@ -460,14 +648,19 @@ function MainApp() {
         <WindowControls />
       </div>
       {view === 'player' ? (
-        <PlayerPage
-          key={`${playerSeriesId}-r${refreshKey}`}
-          seriesId={playerSeriesId}
-          episodeId={playerEpisodeId}
-          onOpen={(id) => onNavigate('detail', id)}
-          onOpenCharacter={(id) => onNavigate('character', id)}
-          onEpisodeChange={(epId) => replaceEntry({ playerEpisodeId: epId })}
-        />
+        // 主窗口内播放：顶部导航（标题栏）永远独占 64px 一条带，播放页从带下起铺，
+        // 与独立播放窗口「标题栏 + 播放区」的两段式一致，绝不与标题栏重叠
+        <div className="pc-player-embed">
+          <PlayerPage
+            key={`${playerSeriesId}-r${refreshKey}`}
+            seriesId={playerSeriesId}
+            episodeId={playerEpisodeId}
+            startTime={playerStartTime || 0}
+            onOpen={(id) => onNavigate('detail', id)}
+            onOpenCharacter={(id) => onNavigate('character', id)}
+            onEpisodeChange={(epId) => replaceEntry({ playerEpisodeId: epId })}
+          />
+        </div>
       ) : view === 'detail' ? (
         <DetailPage
           key={`${detailId}-r${refreshKey}`}
@@ -477,47 +670,57 @@ function MainApp() {
           onPlay={onPlay}
           onNavigate={onNavigate}
         />
+      ) : view === 'reviews' ? (
+        <Suspense fallback={<main className="dt-page"><div className="dt-container" /></main>}>
+          <ReviewsPage
+            key={`${reviewsId}-r${refreshKey}`}
+            seriesId={reviewsId}
+            onOpen={(id) => onNavigate('detail', id)}
+          />
+        </Suspense>
       ) : view === 'character' ? (
         <CharacterPage
           key={`${characterId}-r${refreshKey}`}
           characterId={characterId}
           onOpen={(id) => onNavigate('detail', id)}
         />
+      ) : view === 'recommend' ? (
+        <div className="pc-recommend-embed">
+          <RecommendPage
+            key={`recommend-r${refreshKey}`}
+            startSeriesId={recommendStartId}
+            onOpenCharacter={(id) => onNavigate('character', id)}
+            onCurrentChange={(id) => {
+              recommendCurrentRef.current = id;
+            }}
+          />
+        </div>
+      ) : view === 'mine' ? (
+        <MinePage
+          // key 不带 mineTab：切页签只换列表，不整页重挂载（否则头部红果号/收藏点赞会被重新请求、闪一下）
+          key={`mine-r${refreshKey}`}
+          tab={mineTab}
+          onTabChange={(t) => replaceEntry({ view: 'mine', mineTab: t })}
+          onOpen={(id) => onNavigate('detail', id)}
+        />
       ) : view === 'home' ? (
-        <>
-          {/* 首页 Banner 推荐剧位：通栏大图轮播，位于栏目区上方；未就绪时显示横幅骨架 */}
-          {banners && banners.length > 0 ? (
-            <HomeBanner
-              banners={banners}
-              onOpen={(id) => onNavigate('detail', id)}
-              onPlay={onPlay}
-            />
-          ) : (
-            !sections && !error && <div className="sk sk-banner" aria-hidden="true" />
+        <main className="content">
+          {error && (
+            <div className="load-error">
+              内容服务未连接（{error}）。请先启动后端。
+            </div>
           )}
-          <main
-            className={
-              'content' +
-              (banners && banners.length > 0 ? ' content-has-banner' : '')
-            }
-          >
-            {error && (
-              <div className="load-error">
-                内容服务未连接（{error}）。请先启动后端。
-              </div>
-            )}
-            {!sections && !error && <SkeletonRails />}
-            {sections &&
-              sections.map((s) => (
-                <SectionRail
-                  key={s.type}
-                  section={s}
-                  onNavigate={onNavigate}
-                  onOpen={(id) => onNavigate('detail', id)}
-                />
-              ))}
-          </main>
-        </>
+          {!sections && !error && <SkeletonRails />}
+          {sections &&
+            sections.map((s) => (
+              <SectionRail
+                key={s.type}
+                section={s}
+                onNavigate={onNavigate}
+                onOpen={(id) => onNavigate('detail', id)}
+              />
+            ))}
+        </main>
       ) : view === 'rank' ? (
         <RankPage
           key={`rank-r${refreshKey}`}
@@ -568,9 +771,7 @@ function MainApp() {
         >
           <div className="hg-modal" onClick={(e) => e.stopPropagation()}>
             <h2 className="hg-modal-title" id="hg-close-confirm-title">确认关闭？</h2>
-            <p className="hg-modal-desc">
-              当前有正在播放的内容。关闭主窗口将同时关闭关联的播放窗口。
-            </p>
+            <p className="hg-modal-desc">当前有内容正在播放。</p>
             <div className="hg-modal-actions">
               <button
                 type="button"
@@ -609,6 +810,8 @@ function MainApp() {
           }}
         />
       )}
+      {/* 登录弹窗：导航栏个人信息入口、互动动作拦截共用同一实例 */}
+      <LoginHost />
     </div>
   );
 }

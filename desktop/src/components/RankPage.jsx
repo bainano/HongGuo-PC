@@ -1,31 +1,55 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { fetchRankList, fetchRankTypes, fetchSeries } from '../api.js';
+import { useEffect, useRef, useState } from 'react';
+import { fetchRankList, fetchRankTypes, fetchSeries, prefetchDetail, cancelPrefetch } from '../api.js';
 import heroHotDrama from '../assets/hero/hero-hot-drama.jpg';
 import heroRealDrama from '../assets/hero/hero-hot-real-drama.jpg';
 import heroAiDrama from '../assets/hero/hero-hot-ai-drama.jpg';
 import heroComicDrama from '../assets/hero/hero-hot-comic-drama.jpg';
-import { ScoreIcon, HeatIcon, PlayIcon } from './Icons.jsx';
+import heroNewDrama from '../assets/hero/hero-new-drama.jpg';
+import heroHotSearch from '../assets/hero/hero-hot-search.jpg';
+import heroMustWatch from '../assets/hero/hero-must-watch.jpg';
+import heroFollowed from '../assets/hero/hero-followed.jpg';
+import heroPrestige from '../assets/hero/hero-prestige.jpg';
+import heroSubscribe from '../assets/hero/hero-subscribe.jpg';
+import {
+  ScoreIcon,
+  HeatIcon,
+  PlayIcon,
+  SearchMetricIcon,
+  FollowMetricIcon,
+  ReserveMetricIcon,
+} from './Icons.jsx';
 import { SkeletonListCard } from './Skeletons.jsx';
 import Tip from './Tooltip.jsx';
+import Pagination from './Pagination.jsx';
+import { parseTags } from '../seriesMeta.js';
 
-// 榜单页（对照原站结构）：
-// hero 横幅（四大榜单各一张，切榜即换图）→ 面包屑 → 榜单 tabs → 名次列表（角标/热度/状态评分收藏点赞胶囊/题材点分隔/简介/播放正片+选集展开收起）→ 分页
-// 数据源：后端 /api/rank/types + /api/rank/list（官方四大榜，每榜 5 页 × 20 部，共 100 部）
-// hero 图为静态品牌素材，随榜单类型本地切换；列表数据全部来自后端
-const HERO_MAP = {
-  'hot-drama': heroHotDrama,
-  'hot-real-drama': heroRealDrama,
-  'hot-ai-drama': heroAiDrama,
-  'hot-comic-drama': heroComicDrama,
+// 榜单页（对照原站 /rank/* 结构）：
+// hero 横幅 → 剧型（全部/漫剧/真人剧/AI剧）→ 榜单类型（热播/臻果/预约/新剧/热搜/必看/收藏）
+// → 名次列表（角标/各榜主指标/状态评分收藏点赞胶囊/题材点分隔/简介/播放正片+选集展开收起）→ 分页
+// 数据源：后端 /api/rank/types + /api/rank/list（官方全部可用榜单组合，每榜 4~5 页 × 20 部）
+// hero 图为静态品牌素材：热播榜随剧型切换，其余榜单各有专属头图
+const HERO_BY_CATEGORY = {
+  all: heroHotDrama,
+  real: heroRealDrama,
+  ai: heroAiDrama,
+  comic: heroComicDrama,
+};
+const HERO_BY_BOARD = {
+  new: heroNewDrama,
+  hot_search: heroHotSearch,
+  must_watch: heroMustWatch,
+  followed: heroFollowed,
+  prestige: heroPrestige,
+  subscribe: heroSubscribe,
 };
 const DEFAULT_TYPE = 'hot-drama';
-// 后端未返回时的临时榜单列表（防首屏空 tab）
-const FALLBACK_TYPES = [
-  { id: 'hot-drama', name: '红果热播榜' },
-  { id: 'hot-real-drama', name: '真人剧热播榜' },
-  { id: 'hot-ai-drama', name: 'AI剧热播榜' },
-  { id: 'hot-comic-drama', name: '漫剧热播榜' }
-];
+// 榜单主指标图标：热播/必看=火焰，热搜=放大镜，收藏=星标，预约=日历勾
+function MetricIcon({ kind }) {
+  if (kind === 'search') return <SearchMetricIcon />;
+  if (kind === 'follow') return <FollowMetricIcon />;
+  if (kind === 'expect') return <ReserveMetricIcon />;
+  return <HeatIcon />;
+}
 
 // 名次角标：前三名金/银/铜渐变丝带，第 4 名起深色丝带（对照原站 svg 路径）
 function RankBadge({ rank, uid }) {
@@ -102,7 +126,7 @@ function FlameIcon({ className }) {
       className={className}
       aria-hidden="true"
     >
-      <g fill="#fff">
+      <g fill="currentColor">
         <path d={p} />
       </g>
     </svg>
@@ -121,45 +145,6 @@ function ExpandIcon() {
         strokeLinejoin="round"
         d="M5.5 9.5L11.6143 15.6143C11.8273 15.8273 12.1727 15.8273 12.3857 15.6143L18.5 9.5"
       />
-    </svg>
-  );
-}
-
-// 题材分隔圆点（#rank-hongguo-categoryDivider）
-function CategoryDot() {
-  return (
-    <svg className="rank-tag-dot" viewBox="0 0 2 2" fill="none" preserveAspectRatio="none" aria-hidden="true">
-      <path
-        fillRule="evenodd"
-        clipRule="evenodd"
-        fill="white"
-        fillOpacity="0.5"
-        d="M1 2C1.55228 2 2 1.55228 2 1C2 0.447715 1.55228 0 1 0C0.447715 0 0 0.447715 0 1C0 1.55228 0.447715 2 1 2Z"
-      />
-    </svg>
-  );
-}
-
-// 分页箭头
-function Arrow({ dir }) {
-  const d =
-    dir === 'prev'
-      ? 'M8.123 1.89a.563.563 0 0 0-.796 0L3.615 5.602a.563.563 0 0 0 0 .796l3.712 3.712a.563.563 0 0 0 .796-.795L4.808 6l3.315-3.315a.563.563 0 0 0 0-.795'
-      : 'M3.877 10.11c.22.22.576.22.796 0l3.712-3.712a.563.563 0 0 0 0-.796L4.673 1.89a.563.563 0 0 0-.796.795L7.192 6 3.877 9.315a.563.563 0 0 0 0 .795';
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="12"
-      height="12"
-      fill="none"
-      overflow="visible"
-      preserveAspectRatio="none"
-      style={{ display: 'block' }}
-      viewBox="0 0 12 12"
-      className="rank-arrow"
-      aria-hidden="true"
-    >
-      <path fill="#fff" fillOpacity={dir === 'prev' ? '0.2' : '0.7'} fillRule="evenodd" d={d} clipRule="evenodd" />
     </svg>
   );
 }
@@ -237,18 +222,33 @@ export default function RankPage({ initialType = DEFAULT_TYPE, initialPage = 1, 
     };
   }, [type, page]);
 
-  const tabs = types && types.length > 0 ? types : FALLBACK_TYPES;
-  const currentName =
-    tabs.find((t) => t.id === type)?.name || data?.title || '榜单';
+  // 剧型（第一排）× 榜单类型（第二排）：只渲染官方真实存在的组合
+  const categories = types?.categories || [];
+  const boardDefs = types?.boards || [];
+  const catalog = types?.types || [];
+  const current = catalog.find((t) => t.slug === type) || null;
+  const categoryId = data?.category || current?.category || 'all';
+  const boardId = data?.board || current?.board || 'hot';
+  const metric = data?.metric || current?.metric || 'heat';
+  const engagement = data?.engagement || current?.engagement || ['score', 'favorite', 'like'];
+  const gold = !!(data?.gold || current?.gold);
+  const availableBoards = boardDefs.filter((b) =>
+    catalog.some((t) => t.board === b.id && t.category === categoryId)
+  );
+
+  const currentName = current?.name || data?.title || '榜单';
 
   // 当前榜名上报给 App：hero 标题滚出可视区后，导航栏用它替换“榜单”二字
   useEffect(() => {
     onTitleChange && onTitleChange(currentName);
     return () => onTitleChange && onTitleChange(null);
   }, [currentName, onTitleChange]);
-  const updatedText =
-    data?.updatedText || '今日已更新 · 基于红果内观看/互动等综合热度排序';
-  const hero = HERO_MAP[type] || HERO_MAP[DEFAULT_TYPE];
+  const updatedText = data?.updatedText || '';
+// 原站头图只按剧型区分：漫剧/真人剧/AI剧 三个剧型在全部榜单下共用同一张，只有「全部」按榜单各有一张
+  const hero =
+    categoryId !== 'all'
+      ? HERO_BY_CATEGORY[categoryId]
+      : HERO_BY_BOARD[boardId] || HERO_BY_CATEGORY.all;
   const totalPages = Math.max(data?.totalPages || 1, 1);
   const items = data?.items || null;
 
@@ -259,6 +259,20 @@ export default function RankPage({ initialType = DEFAULT_TYPE, initialPage = 1, 
     onParamsChange && onParamsChange(id, 1);
     window.scrollTo(0, 0);
   };
+
+  // 切剧型：优先保留当前榜单类型；官方没有该组合时回落到该剧型的热播榜
+  const switchCategory = (id) => {
+    if (id === categoryId) return;
+    const target = catalog.find((t) => t.category === id && t.board === boardId)
+      || catalog.find((t) => t.category === id && t.board === 'hot');
+    if (target && target.slug !== type) switchType(target.slug);
+  };
+  // 切榜单类型：第二排只出现当前剧型可用的类型，所以组合一定存在
+  const switchBoard = (id) => {
+    if (id === boardId) return;
+    const target = catalog.find((t) => t.category === categoryId && t.board === id);
+    if (target) switchType(target.slug);
+  };
   const gotoPage = (p) => {
     if (p < 1 || p > totalPages || p === page) return;
     setPage(p);
@@ -266,13 +280,9 @@ export default function RankPage({ initialType = DEFAULT_TYPE, initialPage = 1, 
     window.scrollTo(0, 0);
   };
 
-  // 分页页码列表（1..totalPages，最多 5 页时全显）
-  const pages = [];
-  for (let i = 1; i <= totalPages; i++) pages.push(i);
-
   return (
     <div className="rank-root">
-      {/* hero 横幅：切榜换图 */}
+      {/* hero 横幅：热播榜随剧型换图，其余榜单用各自专属头图 */}
       <section className="rank-hero">
         <img
           className="rank-hero-img"
@@ -281,30 +291,50 @@ export default function RankPage({ initialType = DEFAULT_TYPE, initialPage = 1, 
           aria-hidden="true"
           fetchpriority="high"
         />
-        <div className="rank-hero-content">
+        <div className={'rank-hero-content' + (gold ? ' rank-hero-gold' : '')}>
           <div className="rank-hero-title">
             <FlameIcon />
             <h1>{currentName}</h1>
             <FlameIcon className="rank-hero-title-right" />
           </div>
-          <p className="rank-hero-sub">{updatedText}</p>
+          {updatedText && <p className="rank-hero-sub">{updatedText}</p>}
         </div>
       </section>
 
       <main className="rank-main">
-        {/* 榜单 tabs */}
-        <nav className="rank-tabs" aria-label="热播榜单分类">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={'rank-tab' + (t.id === type ? ' rank-tab-active' : '')}
-              onClick={() => switchType(t.id)}
-            >
-              {t.name}
-            </button>
-          ))}
-        </nav>
+        {/* 剧型：全部 / 漫剧 / 真人剧 / AI剧（对照原站第一排 20px 文本） */}
+        {categories.length > 0 && (
+          <nav className="rank-cats" aria-label="榜单分类">
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={'rank-cat' + (c.id === categoryId ? ' rank-cat-active' : '')}
+                aria-pressed={c.id === categoryId}
+                onClick={() => switchCategory(c.id)}
+              >
+                {c.name}
+              </button>
+            ))}
+          </nav>
+        )}
+
+        {/* 榜单类型：热播/臻果/预约/新剧/热搜/必看/收藏（官方对当前剧型可用的组合） */}
+        {availableBoards.length > 0 && (
+          <nav className="rank-boards" aria-label="榜单类型">
+            {availableBoards.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                className={'rank-board-tab' + (b.id === boardId ? ' rank-board-tab-active' : '')}
+                aria-pressed={b.id === boardId}
+                onClick={() => switchBoard(b.id)}
+              >
+                {b.name}
+              </button>
+            ))}
+          </nav>
+        )}
 
         {/* 榜单列表 */}
         <ol className="rank-list" aria-label={currentName}>
@@ -331,16 +361,17 @@ export default function RankPage({ initialType = DEFAULT_TYPE, initialPage = 1, 
               const shown = expanded ? total : total <= 15 ? total : 14;
               const showToggle = expanded ? total > 0 : total >= 16;
               const statusTags = Array.isArray(it.statusTags) ? it.statusTags : [];
-              const tagList = String(it.tags || '')
-                .split('·')
-                .map((t) => t.trim())
-                .filter(Boolean);
+              const tagList = parseTags(it.tags, '·');
               return (
                 <li className="rank-item" key={it.id}>
                   <article
                     className={
-                      'rank-article' + (expanded ? ' rank-article-expanded' : '')
+                      'rank-article' +
+                      (boardId === 'subscribe' ? ' rank-article-subscribe' : '') +
+                      (expanded ? ' rank-article-expanded' : '')
                     }
+                    onMouseEnter={() => prefetchDetail(it.id)}
+                    onMouseLeave={() => cancelPrefetch(it.id)}
                   >
                     <a
                       className="rank-cover-link"
@@ -377,36 +408,53 @@ export default function RankPage({ initialType = DEFAULT_TYPE, initialPage = 1, 
                             {it.title}
                           </a>
                         </h2>
-                        <p className="rank-heat">
-                          <HeatIcon />
-                          {it.heatText}
-                        </p>
+                        {/* 臻果榜的主指标（评分）原站桌面端不放在标题行，改由互动区展示 */}
+                        {metric !== 'score' && it.primaryMetricText && (
+                          <p className={'rank-heat' + (metric === 'search' ? ' rank-heat-right' : '')}>
+                            <MetricIcon kind={metric} />
+                            {it.primaryMetricText}
+                          </p>
+                        )}
                       </div>
-                      <ul className="rank-engagement" aria-label="作品互动数据">
+                      {boardId !== 'subscribe' && (
+                        <ul className="rank-engagement" aria-label="作品互动数据">
                         {statusTags.map((t) => (
                           <li className="rank-status-tag" key={t}>
                             {t}
                           </li>
                         ))}
-                        {it.scoreText && (
-                          <li className="rank-score-tag">
-                            <ScoreIcon />
-                            {it.scoreText}
-                          </li>
-                        )}
-                        {it.favoriteText && <li>{it.favoriteText}</li>}
-                        {it.likeText && <li>{it.likeText}</li>}
-                      </ul>
-                      {tagList.length > 0 && (
-                        <p className="rank-tags">
-                          {tagList.map((t, i) => (
-                            <React.Fragment key={i}>
-                              {i > 0 && <CategoryDot />}
-                              <span>{t}</span>
-                            </React.Fragment>
-                          ))}
-                        </p>
+                        {engagement.map((key) => {
+                          if (key === 'score') {
+                            return it.scoreText ? (
+                              <li className="rank-score-tag" key="score">
+                                <ScoreIcon />
+                                {it.scoreText}
+                              </li>
+                            ) : null;
+                          }
+                          if (key === 'scoreCount') {
+                            return it.scoreCountText ? <li key="scoreCount">{it.scoreCountText}</li> : null;
+                          }
+                          if (key === 'favorite') {
+                            return it.favoriteText ? <li key="favorite">{it.favoriteText}</li> : null;
+                          }
+                          if (key === 'share') {
+                            return it.shareText ? <li key="share">{it.shareText}</li> : null;
+                          }
+                          if (key === 'heat') {
+                            return it.heatText ? <li key="heat">{it.heatText}</li> : null;
+                          }
+                          return it.likeText ? <li key="like">{it.likeText}</li> : null;
+                        })}
+                        </ul>
                       )}
+                      {boardId === 'subscribe' && (it.subscribeText || it.expectedPublishText) && (
+                        <ul className="rank-subscribe-meta" aria-label="预约信息">
+                          {it.subscribeText && <li>{it.subscribeText}</li>}
+                          {it.expectedPublishText && <li>{it.expectedPublishText}</li>}
+                        </ul>
+                      )}
+                      {tagList.length > 0 && <p className="rank-tags">{tagList.join(' · ')}</p>}
                       {it.description && (
                         <Tip label={it.description} multiline>
                           <p className="rank-desc">{it.description}</p>
@@ -416,6 +464,20 @@ export default function RankPage({ initialType = DEFAULT_TYPE, initialPage = 1, 
                         className="rank-episodes"
                         aria-label={`${it.title}选集`}
                       >
+                        {boardId === 'subscribe' ? (
+                          <a
+                            className="rank-play-button rank-reserve-button"
+                            href="#"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              if (onOpen) onOpen(it.id);
+                            }}
+                          >
+                            <ReserveMetricIcon className="icon-reserve" />
+                            预约正片
+                          </a>
+                        ) : (
+                          <>
                         <a
                           className="rank-play-button"
                           href="#"
@@ -469,6 +531,8 @@ export default function RankPage({ initialType = DEFAULT_TYPE, initialPage = 1, 
                             )}
                           </div>
                         </div>
+                          </>
+                        )}
                       </div>
                     </div>
                   </article>
@@ -477,39 +541,15 @@ export default function RankPage({ initialType = DEFAULT_TYPE, initialPage = 1, 
             })}
         </ol>
 
-        {/* 分页 */}
+        {/* 分页：全局统一组件（官网样式与窗口算法），rank-pagination 仅覆写页面级间距 */}
         {items && items.length > 0 && (
-          <nav className="rank-pagination" aria-label="榜单分页">
-            <button
-              type="button"
-              className="rank-page rank-arrow-btn"
-              disabled={page <= 1}
-              onClick={() => gotoPage(page - 1)}
-              aria-label="上一页"
-            >
-              <Arrow dir="prev" />
-            </button>
-            {pages.map((p) => (
-              <button
-                key={p}
-                type="button"
-                className={'rank-page' + (p === page ? ' rank-page-active' : '')}
-                onClick={() => gotoPage(p)}
-                aria-label={`第 ${p} 页`}
-              >
-                {p}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="rank-page rank-arrow-btn"
-              disabled={page >= totalPages}
-              onClick={() => gotoPage(page + 1)}
-              aria-label="下一页"
-            >
-              <Arrow dir="next" />
-            </button>
-          </nav>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            onChange={gotoPage}
+            ariaLabel="榜单分页"
+            className="rank-pagination"
+          />
         )}
       </main>
     </div>

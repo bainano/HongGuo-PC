@@ -219,9 +219,43 @@ function decodeHtml(value) {
         .replace(/&amp;/g, '&');
 }
 
+function routerDataPayload(html) {
+    // Current rank pages embed SSR state in an inline `modern-inline` script as
+    // `_ROUTER_DATA = { loaderData: { "rank_<key>/page": { content: { rankList, pagination } } } }`.
+    // Extract that object with a string-aware brace scan, then locate a rank payload.
+    const source = str(html);
+    const marker = source.match(/_ROUTER_DATA\s*=\s*/);
+    if (!marker) return null;
+    let i = marker.index + marker[0].length;
+    if (source[i] !== '{') return null;
+    let depth = 0, inStr = false, esc = false;
+    for (; i < source.length; i++) {
+        const ch = source[i];
+        if (inStr) {
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+            continue;
+        }
+        if (ch === '"') inStr = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}') { depth--; if (depth === 0) break; }
+    }
+    const router = jsonBody(source.slice(marker.index + marker[0].length, i + 1));
+    const loaderData = router?.loaderData;
+    if (!loaderData || typeof loaderData !== 'object') return null;
+    for (const value of Object.values(loaderData)) {
+        const payload = value?.content;
+        if (payload?.isSuccess && Array.isArray(payload.rankList) && payload.rankList.length) return payload;
+    }
+    return null;
+}
+
 function rankData(html) {
-    // Official pages stream content through mergeLoaderData; older pages used r.
-    // Inspect each script independently: attribute order and unrelated chunks may vary.
+    // Preferred: modern pages inline the board in _ROUTER_DATA (loaderData -> content.rankList).
+    const modern = routerDataPayload(html);
+    if (modern) return modern;
+    // Fallback: older pages streamed content through mergeLoaderData / r script attributes.
     const scripts = str(html).match(/<script\b[^>]*>/gi) || [];
     for (const script of scripts) {
         const name = script.match(/\bdata-fn-name=["']([^"']+)["']/)?.[1];

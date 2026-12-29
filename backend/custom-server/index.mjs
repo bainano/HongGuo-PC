@@ -10,14 +10,27 @@ import axios from "axios";
 import { listenWithFallback, serviceListenOptions } from "../shared/listen-port.mjs";
 import { HistoryStore } from "./history-store.mjs";
 import { createHistoryHandler } from "./history-routes.mjs";
-import { provider as coreProvider, createPrefetchQueue, sharedResource, upstreamRequestSignal, mediaLookup, contentTransport } from "../server/provider.mjs";
+import { provider as coreProvider, createPrefetchQueue, sharedResource, upstreamRequestSignal, mediaLookup, contentTransport, searchDiagnostics } from "../server/provider.mjs";
+import { webSigner } from "../server/web-signer.mjs";
 import { readJson } from "../shared/http-json.mjs";
 import { createEngineCrypto } from "../shared/engine-crypto.mjs";
 import { LibraryStore } from "../shared/library-store.mjs";
 import { LibrarySync } from "./library-sync.mjs";
 import { createLibraryHandler } from "./library-routes.mjs";
 import { RecommendationService, RecommendationError } from "./recommendation-service.mjs";
+import { AuthService } from "./auth-service.mjs";
+import { createAuthHandler } from "./auth-routes.mjs";
+import { createAccountService } from "./account-service.mjs";
 import { VideoCache } from './video-cache.mjs';
+
+// openhongguo 播放服务替代层（github.com/jackotom/hongguo-drama）：修旧 App 端
+// video_model 签名被封导致的取流 502/空响应。加载失败时自动退回 hgEngine。
+let openhongguo = null;
+try {
+  openhongguo = await import("../server/openhongguo-adapter.mjs");
+} catch (err) {
+  console.warn("⚠️ openhongguo 适配层加载失败，取流退回原引擎:", err?.message || err);
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = process.env.HG_WEB_DIR || path.resolve(__dirname, "../apps/web-pc/dist");
@@ -87,6 +100,11 @@ const legacyHistory = {
  importLegacy: value => { const result=historyStore.importLegacy(value); const bridged=new Set(libraryStore.snapshot().history.map(row=>row.seriesId)); for(const item of historyStore.list()) if(!bridged.has(item.seriesId)) { libraryStore.write({id:`legacy-import:${value.clientId}:${item.seriesId}`,kind:"history",key:item.seriesId,op:"set",at:item.updatedAt,value:item}); bridged.add(item.seriesId); } return result; }
 };
 const handleHistory = createHistoryHandler(legacyHistory);
+// 登录服务：官方 passport 扫码/短信登录代理，登录态（cookie jar + 用户信息）落盘到 data/auth.json
+const authService = new AuthService({ dataFile: path.join(DATA_DIR, "auth.json") });
+const handleAuth = createAuthHandler(authService);
+// 登录后账号互动（收藏/点赞/评论真写 + 收藏/点赞/观看历史列表），走官方 App 接口
+const accountService = createAccountService({ authService, dataDir: DATA_DIR });
 librarySync.start();
 
 // 初始化官方视频解密与画质引擎
@@ -137,6 +155,16 @@ const videoCache = new VideoCache({
   fullMaxBytes: Math.round(Math.max(1, Math.min(128, Number(process.env.HG_VIDEO_CACHE_FULL_MB) || 30)) * 1024 * 1024),
   load: (stream, start, end, signal) => hgEngine.remoteRange(stream, start, end, signal),
 });
+
+// 取流：优先 openhongguo（修 App video_model 签名被封导致的 502/空响应），失败回退旧引擎。
+// 返回 {url, backupUrl, key(Buffer), quality}，与下方 prepareHeader/remoteRange/decryptPartial 管线兼容。
+async function resolveStreamAny(episodeId, quality = "auto") {
+  if (openhongguo) {
+    try { return await openhongguo.resolveStream(episodeId, quality); }
+    catch (e) { console.warn('[stream] openhongguo 取流失败，回退旧引擎:', e?.code || e?.message); }
+  }
+  return hgEngine.resolveStream(episodeId, quality);
+}
 
 function byteRange(value, total) {
   if (!value) return [0, total - 1];
@@ -202,13 +230,97 @@ const recommendations = new RecommendationService({
 });
 let recommendationWarmTimer;
 
-// 官方四大排行榜类别定义
-const OFFICIAL_RANK_TYPES = [
-  { id: "hot-drama", slug: "hot-drama", name: "红果热播榜", key: "all" },
-  { id: "hot-real-drama", slug: "hot-real-drama", name: "真人剧热播榜", key: "real" },
-  { id: "hot-ai-drama", slug: "hot-ai-drama", name: "AI剧热播榜", key: "ai" },
-  { id: "hot-comic-drama", slug: "hot-comic-drama", name: "漫剧热播榜", key: "comic" },
+// 官方榜单目录：第一排剧型（全部/漫剧/真人剧/AI剧）× 第二排榜单类型
+// （热播/臻果/预约/新剧/热搜/必看/收藏）。官网只对部分组合提供页面，
+// 未登记 routes 的组合由前端回落到该剧型的热播榜。
+const RANK_CATEGORIES = [
+  { id: "all", name: "全部", prefix: "红果" },
+  { id: "comic", name: "漫剧", prefix: "漫剧" },
+  { id: "real", name: "真人剧", prefix: "真人剧" },
+  { id: "ai", name: "AI剧", prefix: "AI剧" },
 ];
+
+const RANK_BOARD_DEFS = [
+  {
+    id: "hot", name: "热播榜", metric: "heat", engagement: ["score", "favorite", "like"],
+    routes: { all: "hot-drama", comic: "hot-comic-drama", real: "hot-real-drama", ai: "hot-ai-drama" },
+  },
+  {
+    id: "prestige", name: "臻果榜", metric: "score", engagement: ["score", "scoreCount", "favorite"], gold: true,
+    routes: { all: "prestige-drama" },
+  },
+  {
+    id: "subscribe", name: "预约榜", metric: "expect", engagement: [],
+    routes: { all: "subscribe-drama" },
+  },
+  {
+    id: "new", name: "新剧榜", metric: "heat", engagement: ["score", "favorite", "like"],
+    routes: { all: "new-drama", comic: "new-comic-drama", real: "new-real-drama", ai: "new-ai-drama" },
+  },
+  {
+    id: "hot_search", name: "热搜榜", metric: "search", engagement: ["score", "heat", "like"],
+    routes: {
+      all: "hot-search-drama", comic: "hot-search-comic-drama",
+      real: "hot-search-real-drama", ai: "hot-search-ai-drama",
+    },
+  },
+  {
+    id: "must_watch", name: "必看榜", metric: "peak", engagement: ["score", "favorite", "like"],
+    routes: { all: "must-watch-drama", real: "must-watch-real-drama", ai: "must-watch-ai-drama" },
+  },
+  {
+    id: "followed", name: "收藏榜", metric: "follow", engagement: ["score", "share", "like"],
+    routes: { all: "followed-drama", real: "followed-real-drama", ai: "followed-ai-drama" },
+  },
+];
+
+function rankBoardName(board, categoryId) {
+  if (board.id === "prestige") return "高分臻果榜";
+  const category = RANK_CATEGORIES.find((c) => c.id === categoryId);
+  return `${category?.prefix || "红果"}${board.name}`;
+}
+
+const OFFICIAL_RANK_TYPES = RANK_BOARD_DEFS.flatMap((board) =>
+  Object.entries(board.routes).map(([category, slug]) => ({
+    id: slug,
+    slug,
+    board: board.id,
+    category,
+    name: rankBoardName(board, category),
+    metric: board.metric,
+    engagement: board.engagement,
+    gold: !!board.gold,
+  }))
+);
+
+const RANK_TYPE_BY_SLUG = new Map(OFFICIAL_RANK_TYPES.map((t) => [t.slug, t]));
+const LEGACY_RANK_ALIASES = {
+  all: "hot-drama",
+  real: "hot-real-drama",
+  ai: "hot-ai-drama",
+  comic: "hot-comic-drama",
+};
+const RANK_SUBTITLES = {
+  hot: "今日已更新 · 基于红果内观看/互动等综合热度排序",
+  new: "今日已更新 · 红果上架3天内的剧集热度排名",
+  hot_search: "今日已更新 · 基于红果内观看/互动以及个人兴趣排序",
+  must_watch: "今日已更新 · 2025年后的剧集回溯新版最高热度值排序",
+  prestige: "根据红果已开分真人剧评分排序",
+  subscribe: "基于红果预约/播放等综合期待值排序",
+  followed: "基于红果累计收藏人数进行排序",
+};
+
+// 榜单页头部「更新时间 + 排序说明」以官方 SSR 文案为准，抓取失败时按榜单类型兜底
+function rankUpdatedText(html, boardId) {
+  const match = /"updatedText"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(html || ""));
+  if (match) {
+    try {
+      const text = JSON.parse(`"${match[1]}"`);
+      if (text) return text;
+    } catch { /* 忽略解析失败，走兜底文案 */ }
+  }
+  return RANK_SUBTITLES[boardId] || "今日已更新";
+}
 
 let cacheHome = { timestamp: 0, banners: [], sections: [] };
 let categoryCache = new Map();
@@ -337,11 +449,15 @@ function extractRankFromHtml(html) {
   catch { return null; }
 }
 
-// 4. 抓取官方排行榜单页 (支持 4 大榜单，1~5 页，每页 20 部，共 100 部)
+// 4. 抓取官方排行榜单页 (20 个榜单组合，1~5 页，每页 20 部)
 async function fetchOfficialRankPage(slug = "hot-drama", page = 1) {
   const pageNum = Math.max(1, Math.min(5, parseInt(page, 10) || 1));
-  const typeConfig = OFFICIAL_RANK_TYPES.find((r) => r.slug === slug || r.key === slug) || OFFICIAL_RANK_TYPES[0];
+  const requestedSlug = String(slug || "");
+  const typeConfig = RANK_TYPE_BY_SLUG.get(requestedSlug)
+    || RANK_TYPE_BY_SLUG.get(LEGACY_RANK_ALIASES[requestedSlug])
+    || OFFICIAL_RANK_TYPES[0];
   const targetSlug = typeConfig.slug;
+  const boardDef = RANK_BOARD_DEFS.find((b) => b.id === typeConfig.board) || RANK_BOARD_DEFS[0];
   const cacheKey = `${targetSlug}_${pageNum}`;
 
   const cached = rankPageCache.get(cacheKey);
@@ -373,6 +489,7 @@ async function fetchOfficialRankPage(slug = "hot-drama", page = 1) {
   if (html) {
     const parsed = extractRankFromHtml(html);
     if (parsed && Array.isArray(parsed.rankList) && parsed.rankList.length > 0) {
+      const totalPages = parsed.pagination?.totalPages || 5;
       const items = parsed.rankList.map((item) => {
         const episodeCount = item.episodeCount || item.episodeVids?.length || 0;
         return {
@@ -381,10 +498,16 @@ async function fetchOfficialRankPage(slug = "hot-drama", page = 1) {
           title: item.title,
           cover: item.cover,
           badge: episodeCount > 0 ? `全${episodeCount}集` : "",
-          heatText: item.heatText || "热播指数高",
+          heatText: item.heatText || "",
+          primaryMetricText: item.primaryMetricText || item.heatText || "",
           scoreText: item.scoreText || "",
+          scoreCountText: item.scoreCountText || "",
           favoriteText: item.favoriteText || "",
           likeText: item.likeText || "",
+          shareText: item.shareText || "",
+          subscribeText: item.subscribeText || "",
+          expectedPublishText: item.expectedPublishText || "",
+          reservationOnly: !!item.reservationOnly,
           statusTags: Array.isArray(item.statusTags) ? item.statusTags : [],
           episodeCount: item.episodeCount || episodeCount || 0,
           tags: Array.isArray(item.tags) ? item.tags.join(" · ") : (item.tags || ""),
@@ -395,10 +518,15 @@ async function fetchOfficialRankPage(slug = "hot-drama", page = 1) {
       const result = {
         slug: targetSlug,
         title: typeConfig.name,
+        board: typeConfig.board,
+        category: typeConfig.category,
+        metric: typeConfig.metric,
+        engagement: typeConfig.engagement,
+        gold: typeConfig.gold,
         page: pageNum,
-        totalPages: parsed.pagination?.totalPages || 5,
-        total: 100,
-        updatedText: "今日已更新 · 基于红果内观看/互动等综合热度排序",
+        totalPages,
+        total: totalPages * 20,
+        updatedText: rankUpdatedText(html, boardDef.id),
         items,
       };
 
@@ -407,18 +535,48 @@ async function fetchOfficialRankPage(slug = "hot-drama", page = 1) {
     }
   }
 
+  // 非热播榜不做首页数据兜底：首页分区与这些榜单的口径不同，宁可返回空列表也不伪造排名
+  if (boardDef.id !== "hot") {
+    const emptyResult = {
+      slug: targetSlug,
+      title: typeConfig.name,
+      board: typeConfig.board,
+      category: typeConfig.category,
+      metric: typeConfig.metric,
+      engagement: typeConfig.engagement,
+      gold: typeConfig.gold,
+      page: pageNum,
+      totalPages: 5,
+      total: 0,
+      updatedText: rankUpdatedText(html, boardDef.id),
+      items: [],
+    };
+    return emptyResult;
+  }
+
   // 兜底回退：若遇官方网站异常，优先使用首页对应分区，并自动从官方分类池补充至完整的 20 部！
   let fallbackItems = [];
   const home = await fetchOfficialHome();
   const sec = home.sections.find(
-    (s) => s.type === typeConfig.key || s.type === typeConfig.slug || (typeConfig.key === "real" && s.type === "human")
+    (s) => s.type === typeConfig.category || s.type === targetSlug || (typeConfig.category === "real" && s.type === "human")
   ) || home.sections[0];
 
   if (sec && Array.isArray(sec.items)) {
     fallbackItems = sec.items.map((it, idx) => ({
       ...it,
       rank: (pageNum - 1) * 20 + idx + 1,
-      heatText: "热播指数高",
+      heatText: it.heatText || "",
+      primaryMetricText: it.primaryMetricText || it.heatText || "",
+      scoreText: it.scoreText || "",
+      scoreCountText: it.scoreCountText || "",
+      favoriteText: it.favoriteText || "",
+      likeText: it.likeText || "",
+      shareText: it.shareText || "",
+      subscribeText: it.subscribeText || "",
+      expectedPublishText: it.expectedPublishText || "",
+      reservationOnly: !!it.reservationOnly,
+      statusTags: Array.isArray(it.statusTags) ? it.statusTags : [],
+      episodeCount: it.episodeCount || 0,
     }));
   }
 
@@ -440,7 +598,18 @@ async function fetchOfficialRankPage(slug = "hot-drama", page = 1) {
           fallbackItems.push({
             ...item,
             rank: fallbackItems.length + 1,
-            heatText: "热播指数高",
+            heatText: item.heatText || "",
+            primaryMetricText: item.primaryMetricText || item.heatText || "",
+            scoreText: item.scoreText || "",
+            scoreCountText: item.scoreCountText || "",
+            favoriteText: item.favoriteText || "",
+            likeText: item.likeText || "",
+            shareText: item.shareText || "",
+            subscribeText: item.subscribeText || "",
+            expectedPublishText: item.expectedPublishText || "",
+            reservationOnly: !!item.reservationOnly,
+            statusTags: Array.isArray(item.statusTags) ? item.statusTags : [],
+            episodeCount: item.episodeCount || 0,
           });
         }
         if (fallbackItems.length >= 20) break;
@@ -451,10 +620,15 @@ async function fetchOfficialRankPage(slug = "hot-drama", page = 1) {
   const fallbackResult = {
     slug: targetSlug,
     title: typeConfig.name,
+    board: typeConfig.board,
+    category: typeConfig.category,
+    metric: typeConfig.metric,
+    engagement: typeConfig.engagement,
+    gold: typeConfig.gold,
     page: pageNum,
     totalPages: 5,
     total: 100,
-    updatedText: "今日已更新 · 基于红果内观看/互动等综合热度排序",
+    updatedText: rankUpdatedText(html, boardDef.id),
     items: fallbackItems.slice(0, 20),
   };
 
@@ -536,6 +710,25 @@ class LocalLRUCache {
 }
 
 const hotLruCache = new LocalLRUCache(50 * 1024 * 1024, 300000);
+// 搜索「长尾旧结果」缓存：上游限流/故障时兜底回吐，保证内容持续可见（30min，容量 100）
+const staleSearchCache = new Map();
+const STALE_SEARCH_TTL = 30 * 60 * 1000;
+function staleSearchSet(key, value) {
+  if (staleSearchCache.size >= 100) {
+    const oldest = staleSearchCache.keys().next().value;
+    staleSearchCache.delete(oldest);
+  }
+  staleSearchCache.set(key, { at: Date.now(), value });
+}
+function staleSearchGet(key) {
+  const e = staleSearchCache.get(key);
+  if (!e) return null;
+  if (Date.now() - e.at > STALE_SEARCH_TTL) {
+    staleSearchCache.delete(key);
+    return null;
+  }
+  return e.value;
+}
 
 const prefetchMetrics = createPrefetchMetrics();
 const prefetchQueue = createPrefetchQueue(async (target, signal) => prefetchMetrics.run(async () => {
@@ -549,7 +742,7 @@ const prefetchQueue = createPrefetchQueue(async (target, signal) => prefetchMetr
   } else if (target.kind === 'stream') {
     if (!hgEngine) throw new Error('播放引擎不可用');
     const info = await sharedResource(`qualities:${target.id}`, () => hgEngine.fetchVideoInfo(target.id), { signal });
-    const stream = await hgEngine.resolveStream(target.id, target.quality || '1080P');
+    const stream = await resolveStreamAny(target.id, target.quality || '1080P');
     const prepared = await sharedResource(`stream-header:${target.id}:${stream.quality || target.quality || '1080P'}`, () => hgEngine.prepareHeader(stream, upstreamRequestSignal()), { signal });
     const selected = info.rows?.find(row => hgEngine.qualityNumber(row.quality || row.key) === hgEngine.qualityNumber(stream.quality));
     return videoCache.warm(stream, prepared, { level: target.level || 'l1', bitrate: Number(selected?.item?.bitrate) || 0, signal });
@@ -604,6 +797,21 @@ const server = http.createServer(async (req, res) => {
         // 本版本提供 /api/banners（首页大轮播）。旧版打包后端没有该接口，
         // 桌面端按能力探测端口时据此跳过，避免连到缺少 Banner 的旧服务
         homeBanner: true,
+        // 本版本提供详情页分块端点（/core /episodes /reviews /related-list），
+        // 桌面端详情页分块加载据此跳过不支持的旧后端
+        detailBlocks: true,
+        // 搜索走官网同源签名会话（字段/排序/分页与官网一致）+ detail 增强回退
+        signedSearch: true,
+        // 本版本提供播放页互动/弹幕端点（/danmaku /comments /social），
+        // 桌面端播放页据此跳过不支持的旧后端
+        playerExtras: true,
+        // 本版本提供评论二级回复端点（/api/episodes/:vid/comments/:id/replies），
+        // 桌面端据此跳过没有该路由的旧后端（否则「查看 N 条回复」会 404）
+        commentReplies: true,
+      },
+      search: {
+        signer: webSigner.info(),
+        lastSignedError: searchDiagnostics.lastSignedError,
       },
       playback: {
         engineLoaded,
@@ -638,6 +846,52 @@ const server = http.createServer(async (req, res) => {
     }
     if (await handleLibrary(req, res, u)) return;
   if (await handleHistory(req, res, u)) return;
+    if (await handleAuth(req, res, u)) return;
+
+    // 1.1 登录后账号互动：官方 App 接口真写（收藏/点赞/评论）与我的列表
+    const accountReads = {
+      '/api/account/overview': () =>
+        accountService.overview({ fresh: u.searchParams.get('fresh') === '1' }),
+      // fresh=1：手动刷新按钮专用，绕过 60s 列表缓存（手机端改过的数据要能拉回来）
+      '/api/account/favorites': () =>
+        accountService.listFavorites({ fresh: u.searchParams.get('fresh') === '1' }),
+      '/api/account/likes': () =>
+        accountService.listLikes({ fresh: u.searchParams.get('fresh') === '1' }),
+      '/api/account/history': () =>
+        accountService.listHistory({ fresh: u.searchParams.get('fresh') === '1' }),
+    };
+    if (req.method === 'GET' && accountReads[pathname]) {
+      try {
+        return json(res, await accountReads[pathname](), 200, { 'Cache-Control': 'no-store' });
+      } catch (error) {
+        return json(res, { error: error.message, code: error.code }, error.status || 502);
+      }
+    }
+    if (
+      req.method === 'POST' &&
+      ['/api/account/favorite', '/api/account/like', '/api/account/comment', '/api/account/danmaku', '/api/account/progress'].includes(pathname)
+    ) {
+      try {
+        const body = await readJson(req);
+        let result;
+        if (pathname === '/api/account/favorite') result = await accountService.setFavorite(body.seriesId, Boolean(body.add));
+        else if (pathname === '/api/account/like') result = await accountService.setLike(body.vid, Boolean(body.add));
+        else if (pathname === '/api/account/progress') result = await accountService.reportProgress(body || {});
+        else if (pathname === '/api/account/danmaku') {
+          result = await accountService.postDanmaku(body.seriesId, body.vid, body.content, body.offsetMs, body.durationMs);
+        }
+        else result = await accountService.postComment(body.seriesId, body.vid, body.content, {
+          replyTo: body.replyTo || body.commentId || null,
+        });
+        return json(res, { ok: true, ...result }, 200, { 'Cache-Control': 'no-store' });
+      } catch (error) {
+        return json(
+          res,
+          { ok: false, error: error.message, code: error.code, upstreamCode: error.upstreamCode || 0 },
+          error.status || 502,
+        );
+      }
+    }
     // 2. 官方大轮播 Banner API
     if (pathname === "/api/banners") {
       const cached = hotLruCache.get("hot:banners");
@@ -698,12 +952,17 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // 5. 官方排行榜类别 (GET /api/rank/types)
+    // 5. 官方榜单目录 (GET /api/rank/types)：剧型（全部/漫剧/真人剧/AI剧）
+    // 与榜单类型（热播/臻果/预约/新剧/热搜/必看/收藏）的可用组合
     if (pathname === "/api/rank/types") {
-      return json(res, { types: OFFICIAL_RANK_TYPES }, 200, {}, reqStart);
+      return json(res, {
+        categories: RANK_CATEGORIES.map((c) => ({ id: c.id, name: c.name })),
+        boards: RANK_BOARD_DEFS.map((b) => ({ id: b.id, name: b.name })),
+        types: OFFICIAL_RANK_TYPES,
+      }, 200, {}, reqStart);
     }
 
-    // 5.1 官方四大排行榜分页列表 (GET /api/rank/list?type=hot-drama&page=1)
+    // 5.1 官方排行榜分页列表 (GET /api/rank/list?type=hot-drama&page=1)
     if (pathname === "/api/rank/list" || pathname === "/api/rank/page") {
       const slug = u.searchParams.get("type") || u.searchParams.get("slug") || "hot-drama";
       const page = parseInt(u.searchParams.get("page") || "1", 10);
@@ -712,8 +971,8 @@ const server = http.createServer(async (req, res) => {
       if (cached) return json(res, cached, 200, { "X-Cache": "HIT" }, reqStart);
       const data = await fetchOfficialRankPage(slug, page);
       hotLruCache.set(cacheKey, data);
-      // 换页预取：后台预取下一页进缓存（与搜索页同一套预取策略，每榜共 5 页）
-      if (page < 5) {
+      // 换页预取：后台预取下一页进缓存（按榜单实际页数，官方各榜 4~5 页）
+      if (page < (Number(data?.totalPages) || 5)) {
         const nextKey = `hot:rank:${slug}:${page + 1}`;
         if (!hotLruCache.get(nextKey)) {
           setImmediate(() => {
@@ -802,6 +1061,7 @@ const server = http.createServer(async (req, res) => {
         const upstreamRes = { data: await coreProvider.search(q, page) };
         if (upstreamRes.data && Array.isArray(upstreamRes.data.items) && upstreamRes.data.items.length > 0) {
           hotLruCache.set(cacheKey, upstreamRes.data, 180000);
+          staleSearchSet(cacheKey, upstreamRes.data);
           // 换页预取：后台预取下一页进缓存，翻页时直接命中（与榜单页换页体验对齐）
           const totalPages = Number(upstreamRes.data.totalPages) || 0;
           if (totalPages > page) {
@@ -813,6 +1073,7 @@ const server = http.createServer(async (req, res) => {
                   .then((nd) => {
                     if (nd && Array.isArray(nd.items) && nd.items.length > 0) {
                       hotLruCache.set(nextKey, nd, 180000);
+                      staleSearchSet(nextKey, nd);
                     }
                   })
                   .catch(() => {});
@@ -822,7 +1083,21 @@ const server = http.createServer(async (req, res) => {
         }
         return json(res, upstreamRes.data, 200, { "X-Cache": "MISS" }, reqStart);
       } catch (error) {
-        return json(res, { error: error.message || "搜索失败" }, error.status || 502, {}, reqStart);
+        // 上游故障/限流：优先回吐 30 分钟内的旧结果（内容可见好过报错页），
+        // 无 stale 才抛结构化错误（429 附 retryAfterMs，供前端倒计时重试）
+        const stale = staleSearchGet(cacheKey);
+        if (stale) return json(res, { ...stale, degraded: true }, 200, { "X-Cache": "STALE" }, reqStart);
+        return json(
+          res,
+          {
+            error: error.message || "搜索失败",
+            code: error.code || null,
+            retryAfterMs: Math.max(0, Number(error.retryAfterMs) || 0),
+          },
+          error.status || 502,
+          {},
+          reqStart
+        );
       }
     }
 
@@ -963,6 +1238,37 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // 8.0 详情页分块端点（各自独立请求/独立渲染，互不等待）：
+    //   /core         hero 核心（仅 SSR，缓存命中≈即时）
+    //   /episodes     全量分集（openhongguo，10min 结果缓存）
+    //   /reviews      热评分页（官网 /api/pc/comments，scope=series，count≤30）
+    //   /related-list 相关短剧（SSR mergeLoaderData，负缓存守护）
+    // 必须放在 8.1 的 startsWith("/api/series/") 之前，否则会被整段详情路由吞掉。
+    const blockMatch = /^\/api\/series\/(\d+)\/(core|episodes|reviews|related-list)$/.exec(pathname);
+    if (blockMatch && req.method === 'GET') {
+      const [, blockId, blockKind] = blockMatch;
+      if (blockKind === 'core') {
+        const data = await prefetchQueue.foreground(() => coreProvider.detailCore(blockId));
+        return json(res, data, 200, { 'Cache-Control': 'no-store' });
+      }
+      if (blockKind === 'episodes') {
+        const data = await prefetchQueue.foreground(() => coreProvider.detailEpisodes(blockId));
+        if (data && Array.isArray(data.episodes)) {
+          for (const ep of data.episodes) vidToSeriesMap.set(String(ep.id), String(blockId));
+        }
+        return json(res, data, 200, { 'Cache-Control': 'no-store' });
+      }
+      if (blockKind === 'reviews') {
+        const offset = u.searchParams.get('offset') || '0';
+        const count = u.searchParams.get('count') || '30';
+        const fresh = u.searchParams.get('fresh') === '1';
+        const data = await prefetchQueue.foreground(() => coreProvider.seriesReviews(blockId, offset, count, { fresh }));
+        return json(res, data, 200, { 'Cache-Control': 'no-store' });
+      }
+      const data = await prefetchQueue.foreground(() => coreProvider.detailRelated(blockId));
+      return json(res, data, 200, { 'Cache-Control': 'no-store' });
+    }
+
     // 8.1 剧集详情 (GET /api/series/:id)
     if (pathname.startsWith("/api/series/")) {
       const id = decodeURIComponent(pathname.slice("/api/series/".length));
@@ -986,6 +1292,52 @@ const server = http.createServer(async (req, res) => {
     }
 
 
+    // 8.3 播放页互动/弹幕端点（官网公开 API 代理，匿名可用）：
+    //   /api/episodes/:vid/danmaku   弹幕时间窗（/api/pc/danmaku）
+    //   /api/episodes/:vid/comments  本集评论分页（/api/pc/comments scope=episode）
+    //   /api/episodes/:vid/social    单集社交计数（播放页 SSR：收藏/点赞/评论数）
+    // 必须放在 9. qualities 之前；seriesId 缺省时用分集路由登记的 vid→series 映射兜底。
+    const playerExtraMatch = /^\/api\/episodes\/(\d+)\/(danmaku|comments|social)$/.exec(pathname);
+    if (playerExtraMatch && req.method === 'GET') {
+      const [, vid, kind] = playerExtraMatch;
+      const seriesId = u.searchParams.get('seriesId') || vidToSeriesMap.get(String(vid));
+      if (!seriesId || !/^\d{1,30}$/.test(String(seriesId))) {
+        return json(res, { error: '缺少 seriesId（请先请求分集列表或显式携带 seriesId）' }, 400);
+      }
+      if (kind === 'danmaku') {
+        const data = await prefetchQueue.foreground(() => coreProvider.episodeDanmaku(seriesId, vid, {
+          start: u.searchParams.get('start') || 0,
+          end: u.searchParams.get('end') || 60,
+          duration: u.searchParams.get('duration') || 0,
+          cursor: u.searchParams.get('cursor') || '',
+        }));
+        return json(res, data, 200, { 'Cache-Control': 'no-store' });
+      }
+      if (kind === 'comments') {
+        const data = await prefetchQueue.foreground(() => coreProvider.episodeComments(
+          seriesId, vid,
+          u.searchParams.get('offset') || '0',
+          u.searchParams.get('count') || '20'
+        ));
+        return json(res, data, 200, { 'Cache-Control': 'no-store' });
+      }
+      const data = await prefetchQueue.foreground(() => coreProvider.episodeSocial(seriesId, vid));
+      return json(res, data, 200, { 'Cache-Control': 'no-store' });
+    }
+
+    // 8.3.1 评论回复分页（/api/pc/comment-replies scope=episode）：二级「查看 N 条回复」用
+    const repliesMatch = /^\/api\/episodes\/(\d+)\/comments\/(\d+)\/replies$/.exec(pathname);
+    if (repliesMatch && req.method === 'GET') {
+      const [, vid, commentId] = repliesMatch;
+      const seriesId = u.searchParams.get('seriesId') || vidToSeriesMap.get(String(vid)) || vid;
+      const data = await prefetchQueue.foreground(() => coreProvider.commentReplies(
+        seriesId, vid, commentId,
+        u.searchParams.get('offset') || '0',
+        u.searchParams.get('count') || '20'
+      ));
+      return json(res, data, 200, { 'Cache-Control': 'no-store' });
+    }
+
     // 9. 官方多画质清晰度列表 (GET /api/episodes/:id/qualities)
     // 动态从官方接口读取该视频实际拥有的全部可解码播放清晰度档位，严格过滤会导致解码器崩溃的 bytevc2 私有流
     const qMatch = /^\/api\/episodes\/(\d+)\/qualities$/.exec(pathname);
@@ -1005,7 +1357,31 @@ const server = http.createServer(async (req, res) => {
         360: "360P 流畅",
       };
 
-      if (hgEngine) {
+      if (openhongguo) {
+        // openhongguo 可用时优先用它取清晰度：旧引擎 fetchVideoInfo 已因 App 端签名被封，
+        // 每次都 5 次空响应重试纯属拖慢首帧，这里直接跳过。
+        try {
+          const r = await openhongguo.qualities(episodeId);
+          for (const row of (r || [])) {
+            const key = row.key;
+            if (seenKeys.has(key)) continue;
+            seenKeys.add(key);
+            list.push({
+              key,
+              label: labelMap[row.qualityNum] || `${key} ${row.quality || ""}`.trim(),
+              qualityNum: row.qualityNum || 0,
+              codec: row.codec || "H.264",
+              rawKey: row.rawKey || key,
+              isDefault: false,
+            });
+          }
+          if (list.length) qualityFailure = "";
+        } catch (e) {
+          console.warn("[openhongguo Qualities Error]:", e?.code || e?.message);
+        }
+      }
+
+      if (!list.length && hgEngine) {
         try {
           const info = await prefetchQueue.foreground(() => sharedResource(`qualities:${episodeId}`, () => hgEngine.fetchVideoInfo(episodeId)));
           if (info.rows && Array.isArray(info.rows)) {
@@ -1084,10 +1460,12 @@ const server = http.createServer(async (req, res) => {
         try {
           // resolveStream shares videoInfoPending with qualities prefetch. Subscribe
           // before parsing so cancelling the background batch cannot abort playback.
-          if (typeof hgEngine.fetchVideoInfo === 'function') {
-            await prefetchQueue.foreground(() => sharedResource(`qualities:${episodeId}`, () => hgEngine.fetchVideoInfo(episodeId), { signal: controller.signal }));
+          // openhongguo 可用时跳过旧引擎 fetchVideoInfo 预热（其签名已失效，只会拖慢首帧）。
+          if (!openhongguo && typeof hgEngine.fetchVideoInfo === 'function') {
+            await prefetchQueue.foreground(() => sharedResource(`qualities:${episodeId}`, () => hgEngine.fetchVideoInfo(episodeId), { signal: controller.signal }))
+              .catch(e => console.warn('[stream] 旧引擎 qualities 预热失败，继续取流:', e?.code || e?.message));
           }
-          const stream = await hgEngine.resolveStream(episodeId, quality);
+          const stream = await resolveStreamAny(episodeId, quality);
           const prepared = await prefetchQueue.foreground(() => sharedResource(`stream-header:${episodeId}:${stream.quality || quality}`, () => hgEngine.prepareHeader(stream, upstreamRequestSignal()), { signal: controller.signal }));
           if (res.destroyed || controller.signal.aborted) return;
           const etag = videoCache.etag(stream, prepared);
@@ -1189,11 +1567,18 @@ listenWithFallback(server, PORT, process.env.HG_HOST || "0.0.0.0", listenOptions
     // Fire after listen: network warmup never delays readiness or /health.
     warm();recommendationWarmTimer=setInterval(warm,240000);recommendationWarmTimer.unref();
   }
+  // 签名会话预热：后台拉起隐藏无头浏览器加载官网（搜索首选源，热路径 ~150ms），
+  // 不阻塞 listen 与 /health；失败自动退避，搜索时另有 openhongguo+detail 增强回退链。
+  // HG_WEB_SIGNER=0 可关闭（如 CI / 无浏览器环境）。
+  if (process.env.HG_WEB_SIGNER !== '0') {
+    setImmediate(() => { webSigner.warm().then((ok) => console.log(`[web-signer] warmup ${ok ? 'ready' : 'unavailable（走回退链）'}`)).catch(() => {}); });
+  }
 }).catch(error => { console.error(error.message); librarySync.stop(); libraryStore.close(); historyStore.close(); process.exitCode=1; if(process.connected)process.disconnect(); });
 
 let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) return; shuttingDown = true; librarySync.stop(); prefetchQueue.close();
+  webSigner.stop();
   clearInterval(recommendationWarmTimer);
   videoCache.close();
   const addressFile=path.join(DATA_DIR,"service-address.json");

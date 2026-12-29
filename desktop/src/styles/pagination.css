@@ -1,0 +1,77 @@
+/* ---- 全局统一分页（组件 components/Pagination.jsx，榜单/分类/搜索共用） ----
+   官网实测：容器居中 fit-content、上下距 80；页码 32×32 圆角4 纯文字无底色；
+   当前页仅文字 #fa6725；左右箭头 32×32 圆角8 半透明白底。
+   页面级间距覆写（.rank-pagination / .cat-pagination）在各页 css，
+   本文件须在 main.jsx 中先于各页 css 引入，保证覆写按顺序生效。 */
+.hg-pagination {
+  align-items: center;
+  color: rgba(var(--hg-ink), 0.7);
+  display: flex;
+  font-family: 'PingFang SC';
+  font-size: 14px;
+  gap: 8px;
+  height: 32px;
+  justify-content: center;
+  line-height: 22px;
+  margin: 80px auto;
+  width: fit-content;
+}
+
+.hg-page {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  min-width: 32px;
+  padding: 0;
+  transition: color 0.1s ease;
+}
+
+.hg-page:hover {
+  color: var(--hg-text-strong);
+}
+
+.hg-page-active {
+  color: #fa6725;
+}
+
+.hg-page-active:hover {
+  color: #fa6725;
+}
+
+.hg-page-gap {
+  align-items: center;
+  cursor: default;
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  user-select: none;
+  width: 32px;
+}
+
+.hg-page-arrow {
+  align-items: center;
+  background: rgba(var(--hg-ink), 0.07);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+  transition: background 0.1s ease;
+  width: 32px;
+}
+
+.hg-page-arrow:hover:not(:disabled) {
+  background: rgba(var(--hg-ink), 0.14);
+}
+
+.hg-page-arrow:disabled {
+  cursor: default;
+}

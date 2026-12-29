@@ -36,7 +36,7 @@
       rgba(58, 227, 221, 0.1) 0,
       transparent 100%
     ),
-    #131414;
+    var(--hg-bg);
   left: 50%;
   position: absolute;
   transform: translateX(-50%);
@@ -84,13 +84,13 @@
 }
 
 .pc-content-type-text {
-  color: hsla(0, 0%, 100%, 0.5);
+  color: rgba(var(--hg-ink), 0.5);
   font: inherit;
   white-space: nowrap;
 }
 
 .pc-content-type.pc-active .pc-content-type-text {
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
 }
 
 .cat-nav-tags {
@@ -101,7 +101,7 @@
 .cat-nav-tag {
   background: none;
   border: 0;
-  color: hsla(0, 0%, 100%, 0.5);
+  color: rgba(var(--hg-ink), 0.5);
   cursor: pointer;
   font-family: 'PingFang SC';
   font-size: 16px;
@@ -114,7 +114,7 @@
 
 .cat-nav-tag:hover,
 .cat-nav-tag.pc-active {
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
 }
 
 /* ---- 列表区：卡片封面网格 ---- */
@@ -144,9 +144,10 @@
   padding: 0;
 }
 
-/* 分页：复用 rank-pagination 样式；列表区收尾间距由分页 margin 提供 */
+/* 分页：全局统一组件 Pagination.jsx / pagination.css；这里仅覆写分类页间距
+   （列表区收尾间距由分页 margin 提供；auto 保持 fit-content 容器水平居中） */
 .cat-pagination {
-  margin: 20px 0 80px;
+  margin: 20px auto 80px;
 }
 
 /* 加载 / 出错 / 空列表时无分页，用 padding 收尾 */
@@ -202,7 +203,7 @@
 }
 
 .cat-card-title {
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   cursor: pointer;
   font-family: 'PingFang SC';
   font-size: 18px;
@@ -225,23 +226,7 @@
   width: 100%;
 }
 
+/* 分类卡片标签：盒模型来自 meta.css 的 .hg-tag--card，这里只留宽度上限 */
 .cat-tag {
-  align-items: center;
-  background: hsla(0, 0%, 88%, 0.06);
-  border-radius: 4px;
-  color: hsla(0, 0%, 100%, 0.5);
-  display: flex;
-  font-family: 'PingFang SC';
-  font-size: 12px;
-  font-weight: 400;
-  height: 25px;
-  letter-spacing: 0;
-  line-height: 17px;
-  margin-right: 6px;
   max-width: 100px;
-  opacity: 0.8;
-  overflow: hidden;
-  padding: 4px 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

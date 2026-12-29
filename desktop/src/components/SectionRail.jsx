@@ -64,7 +64,7 @@ export default function SectionRail({ section, onNavigate, onOpen }) {
             >
               <path
                 d="M4.33801 8.87409C4.09573 9.11769 4.09573 9.51124 4.33801 9.75485C4.58217 10.0003 4.97943 10.0003 5.22358 9.75485L8.51761 6.44284C8.76083 6.19829 8.76083 5.8018 8.51761 5.55726L5.22358 2.24525C4.97943 1.99977 4.58217 1.99977 4.33801 2.24525C4.09573 2.48885 4.09573 2.88241 4.33801 3.12601L7.19645 6.00005L4.33801 8.87409Z"
-                fill="white"
+                fill="currentColor"
               />
             </svg>
           </a>
@@ -88,7 +88,7 @@ export default function SectionRail({ section, onNavigate, onOpen }) {
             >
               <path
                 d="M26 24.25L18 36L26 47.75"
-                stroke="white"
+                stroke="currentColor"
                 strokeWidth="2"
               />
             </svg>
@@ -111,7 +111,7 @@ export default function SectionRail({ section, onNavigate, onOpen }) {
             >
               <path
                 d="M30 24.25L38 36L30 47.75"
-                stroke="white"
+                stroke="currentColor"
                 strokeWidth="2"
               />
             </svg>
@@ -143,7 +143,7 @@ export default function SectionRail({ section, onNavigate, onOpen }) {
               >
                 <path
                   d="M4.5 2.75 8.75 7 4.5 11.25"
-                  stroke="white"
+                  stroke="currentColor"
                   strokeWidth="1.6"
                   strokeLinecap="round"
                   strokeLinejoin="round"

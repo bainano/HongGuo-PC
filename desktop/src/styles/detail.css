@@ -1,5 +1,43 @@
 /* ===== 详情页（对照原站 detail 页：hero / 分集 / 热评 / 相关短剧 / 热门短剧） ===== */
 
+/* ===== 共享尺寸令牌（骨架与真实组件共用同一事实源，防漂移） =====
+   骨架屏不再手写平行尺寸：真实组件与骨架都消费这些令牌，
+   改任一处尺寸只需改令牌，骨架自动跟随。 */
+:root {
+  --dt-cover-w: 152px;
+  --dt-cover-h: 212px;
+  --dt-hero-gap: 24px;
+  --dt-cell-size: 56px;
+  --dt-cell-gap: 12px;
+  --dt-review-h: 138px;
+  --dt-review-line-h: 22px;
+  --dt-review-lines: 3;
+  --dt-poster-ratio: 158 / 216;
+  --dt-section-gap: 50px;
+  --dt-detail-gap: 60px;
+  --dt-header-h: 28px;
+  --dt-header-mb: 24px;
+  --dt-toggle-h: 36px;
+  --dt-toggle-mt: 14px;
+}
+
+/* 骨架文字占位：保留真实元素的字体度量（高度=行高），仅把字形变微光块 */
+.sk-text {
+  color: transparent !important;
+  user-select: none;
+}
+
+/* hero 骨架钳制到封面高度（真实 hero 的 min-height）：
+   骨架=最小保证布局，信息行溢出裁切，下方区块定位与终态一致 */
+.dt-hero-skeleton {
+  height: var(--dt-cover-h);
+}
+
+.dt-hero-skeleton .dt-hero-info {
+  max-height: var(--dt-cover-h);
+  overflow: hidden;
+}
+
 .dt-page {
   position: relative;
   width: 100%;
@@ -10,13 +48,14 @@
   z-index: 2;
 }
 
-/* 背景：封面放大 + 顶部渐隐（原站 pc-cover：1920/1415 铺满并向下淡出） */
+/* 背景：封面放大 + 顶部渐隐（原站 pc-cover：1920/1415 铺满并向下淡出）
+   深浅两套共用同一条高度带（640px），避免深色比浅色多出一大截阴影遮罩 */
 .dt-bg {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
-  height: 900px;
+  height: 640px;
   overflow: hidden;
   pointer-events: none;
 }
@@ -37,11 +76,13 @@
   content: '';
   position: absolute;
   inset: 0;
+  /* 遮罩的终点色必须是页面底色本身（深色=深灰、浅色=近白），
+     而不是写死黑色：写死黑在浅色下会在底边留下一道脏灰阴影 */
   background: linear-gradient(
     180deg,
-    rgba(19, 20, 20, 0.35) 0%,
-    rgba(19, 20, 20, 0.72) 55%,
-    #131414 100%
+    var(--hg-veil-1) 0%,
+    var(--hg-veil-2) 55%,
+    var(--hg-bg) 100%
   );
 }
 
@@ -59,28 +100,31 @@
 
 .dt-hero-cover-box {
   flex-shrink: 0;
-  width: 152px;
-  height: 212px;
-  margin-right: 24px;
+  width: var(--dt-cover-w);
+  height: var(--dt-cover-h);
+  margin-right: var(--dt-hero-gap);
   border-radius: 12px;
   overflow: hidden;
-  background: hsla(0, 0%, 100%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
 }
 
 .dt-hero-cover {
   display: block;
-  width: 152px;
-  height: 212px;
+  width: var(--dt-cover-w);
+  height: var(--dt-cover-h);
   border-radius: 12px;
   object-fit: cover;
 }
 
 .dt-hero-info {
+  position: relative;
   display: flex;
   flex: 1 1;
   flex-direction: column;
   min-width: 0;
   max-width: 800px;
+  /* 给右上角收藏/分享让位（两个 58px 按钮 + 12px 间隔）：内容永远不钻到图标下面 */
+  padding-right: 138px;
 }
 
 .dt-hero-title-row {
@@ -92,35 +136,24 @@
 
 .dt-hero-title {
   margin: 0;
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   font-size: 20px;
   font-weight: 500;
   line-height: 32px;
 }
 
+/* 评分 / 热度：结构与文案来自 <ScoreChip>/<HeatLabel>，盒模型来自 meta.css 基元。
+   这里只声明 hero 档与侧栏档的差异（图标 16/14、字号 16/26），不再复制整套声明。 */
 .dt-hero-heat {
-  display: inline-flex;
-  align-items: center;
+  --hg-heat-icon: 16px;
+  --hg-heat-size: 16px;
+  --hg-heat-lh: 26px;
   flex-shrink: 0;
-  gap: 3px;
-  color: hsla(0, 0%, 100%, 0.4);
-  font-size: 16px;
-  line-height: 26px;
 }
 
-/* 热度火焰图标（对齐原版：16×16，白色 40% 透明度，无橙色圆形背景） */
-.dt-hero-heat-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.dt-hero-heat-icon path {
-  fill-opacity: 0.4;
-}
-
-.dt-score-icon {
-  width: 14px;
-  height: 14px;
+.dt-hero-rating {
+  --hg-score-icon: 14px;
+  align-self: center;
 }
 
 .dt-btn-play-icon {
@@ -137,19 +170,6 @@
   white-space: nowrap;
 }
 
-.dt-hero-rating {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  align-self: center;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgba(250, 119, 5, 0.1);
-  color: #fa7705;
-  font-size: 12px;
-  line-height: 20px;
-}
-
 .dt-social-tag {
   display: inline-flex;
   align-items: center;
@@ -162,38 +182,91 @@
   white-space: nowrap;
 }
 
+/* 详情 hero 标签：货架盒（内边距/圆角/省略号/12px）来自 meta.css 的 .hg-tag + .hg-tag--lg，
+   这里只留 hero 档差异（更亮的字色、稍深底色、更窄的上限、0.9 透明度） */
 .dt-hero-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
   max-width: 150px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: hsla(0, 0%, 88%, 0.08);
-  color: hsla(0, 0%, 100%, 0.95);
-  font-size: 12px;
-  line-height: 20px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: rgba(var(--hg-ink), 0.08);
+  color: rgba(var(--hg-ink), 0.95);
   opacity: 0.9;
 }
 
-/* 首标签可点击跳转分类页：保留标签样式 + 交互态 */
+/* 荣誉徽标行 —— 复刻官方 detail_page.honors 元素样式
+   原类名 .pc-yDIh0d(容器) / .pc-9i7c8S+.pc-I3cMMd+.pc-kNB0Vd(徽标) */
+.dt-honors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+  min-width: 0;
+}
+.dt-honors .hg-tip-host {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.dt-honor-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  height: 22px;
+  padding: 2px 4px 0 26px;
+  background: transparent;
+  border-radius: 0;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  position: relative;
+  isolation: isolate;
+  cursor: default;
+}
+.dt-honor-badge::before {
+  content: "";
+  position: absolute;
+  inset: 2px 0 0 1px;
+  z-index: -1;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--honor-color), 0.12) 27.88%,
+    rgba(var(--honor-color), 0.1)
+  );
+  border: 0.5px solid rgba(var(--honor-color), 0.3);
+  border-radius: 6px;
+}
+.dt-honor-icon {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+.dt-honor-name {
+  font: inherit;
+}
+
+/* 首标签可点击跳转分类页：与不可点击 .dt-hero-tag（span）完全同款。
+   appearance:none + border:none 去 UA 原生边框；font-family:inherit 抵消
+   UA 默认 Arial，与 span 走同一继承字体链。注意不能用 font:inherit 简写——
+   其选择器特异性高于 .dt-hero-tag，会连类内 font-size/line-height 一起覆盖 */
 button.dt-hero-tag-link {
+  appearance: none;
   border: none;
+  font-family: inherit;
   cursor: pointer;
   transition: background 0.2s, opacity 0.2s;
 }
 button.dt-hero-tag-link:hover {
-  background: hsla(0, 0%, 88%, 0.18);
+  background: rgba(var(--hg-ink), 0.18);
   opacity: 1;
 }
 
 .dt-hero-actors {
   margin: 0 0 12px;
-  color: hsla(0, 0%, 100%, 0.32);
+  color: rgba(var(--hg-ink), 0.32);
   font-size: 16px;
   line-height: 24px;
   overflow: hidden;
@@ -202,12 +275,12 @@ button.dt-hero-tag-link:hover {
 }
 
 .dt-hero-actor {
-  color: hsla(0, 0%, 100%, 0.55);
+  color: rgba(var(--hg-ink), 0.55);
   transition: color 0.15s ease-out;
 }
 
 .dt-hero-actor:hover {
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
 }
 
 .dt-hero-actor-link {
@@ -216,12 +289,12 @@ button.dt-hero-tag-link:hover {
   border: none;
   font: inherit;
   cursor: pointer;
-  color: hsla(0, 0%, 100%, 0.55);
+  color: rgba(var(--hg-ink), 0.55);
   transition: color 0.15s ease-out;
 }
 
 .dt-hero-actor-link:hover {
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -236,7 +309,7 @@ button.dt-hero-tag-link:hover {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   margin: 0;
-  color: hsla(0, 0%, 100%, 0.32);
+  color: rgba(var(--hg-ink), 0.32);
   font-size: 16px;
   line-height: 24px;
   overflow: hidden;
@@ -249,11 +322,12 @@ button.dt-hero-tag-link:hover {
   display: block;
 }
 
-.dt-hero-actions {
+/* 播放正片：从信息区里挪出来，独占一行并在页面宽度内完全居中 */
+.dt-hero-play {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: auto;
+  justify-content: center;
+  width: 100%;
+  margin-top: 20px;
 }
 
 .dt-btn-play {
@@ -267,7 +341,8 @@ button.dt-hero-tag-link:hover {
   height: 45px;
   padding: 10px 0;
   border: 0;
-  border-radius: 12px;
+  /* 药丸圆角：高度 45px，半径取 999px 直接收成两端半圆 */
+  border-radius: 999px;
   background: linear-gradient(105.2deg, #ff7e0d 0.62%, #ff9233);
   color: hsla(0, 0%, 100%, 0.95);
   cursor: pointer;
@@ -278,7 +353,7 @@ button.dt-hero-tag-link:hover {
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: 12px;
+  border-radius: 999px;
   background: linear-gradient(105.2deg, #ed6f00 0.62%, #eb862f);
   opacity: 0;
   transition: opacity 0.15s ease-out;
@@ -300,10 +375,43 @@ button.dt-hero-tag-link:hover {
   line-height: 26px;
 }
 
-.dt-episode-count {
-  color: hsla(0, 0%, 100%, 0.4);
-  font-size: 16px;
-  line-height: 24px;
+/* ===== hero 右上角：收藏 / 分享 =====
+   完全沿用播放页画面浮层的 .pl-social-btn（46px 白色图标 + 下方文案、hover 放大、
+   点按回缩、收藏激活渐变），这里只把竖排改成横排并定位到信息区右上角。 */
+.dt-hero-social {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  z-index: 3;
+}
+
+.dt-hero-social .hg-tip-host {
+  display: inline-flex;
+}
+
+/* 详情页「收藏 / 分享」按钮：直接复用播放页画面浮层的 .pl-social-btn（白字 + 黑投影，因为那里压在视频上）。
+   详情页这里是压在页面底色上，浅色下白字白图标会整个消失，所以按主题改成墨色；深色下等价于原来的白色。 */
+.dt-hero-social .pl-social-btn {
+  color: rgba(var(--hg-ink), 0.95);
+}
+
+.dt-hero-social .pl-social-btn svg {
+  filter: drop-shadow(0 1px 3px rgba(var(--hg-shadow-ink), 0.2));
+}
+
+.dt-hero-social .pl-social-btn span {
+  text-shadow: none;
+}
+
+/* 分享面板：播放页是竖排浮层（贴按钮左侧），这里改为按钮正下方、右对齐。
+   面板本身的底色/模糊/圆角/尺寸沿用 .pl-popover + .pl-share-panel，只覆盖定位。 */
+.pl-share-panel.dt-share-panel {
+  top: calc(100% + 8px);
+  right: 0;
+  bottom: auto;
 }
 
 /* ===== 分集格子 ===== */
@@ -314,9 +422,9 @@ button.dt-hero-tag-link:hover {
 
 .dt-episode-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 56px);
-  column-gap: 12px;
-  row-gap: 12px;
+  grid-template-columns: repeat(auto-fill, var(--dt-cell-size));
+  column-gap: var(--dt-cell-gap);
+  row-gap: var(--dt-cell-gap);
   justify-content: space-between;
   width: 100%;
 }
@@ -325,7 +433,7 @@ button.dt-hero-tag-link:hover {
    注意：不能用 grid-template-rows 约束隐式行——内容换行后隐式行仍是 auto 高度，
    容器会随内容撑高，看起来就“永远是展开状态”。 */
 .dt-episode-grid:not(.dt-episode-grid-expanded) {
-  max-height: 56px;
+  max-height: var(--dt-cell-size);
   overflow: hidden;
 }
 
@@ -338,13 +446,13 @@ button.dt-hero-tag-link:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 56px;
-  width: 56px;
-  height: 56px;
+  flex: 0 0 var(--dt-cell-size);
+  width: var(--dt-cell-size);
+  height: var(--dt-cell-size);
   border: 0;
   border-radius: 12px;
-  background: hsla(0, 0%, 100%, 0.08);
-  color: hsla(0, 0%, 100%, 0.95);
+  background: rgba(var(--hg-ink), 0.08);
+  color: rgba(var(--hg-ink), 0.95);
   font-size: 18px;
   font-weight: 500;
   line-height: 100%;
@@ -353,7 +461,7 @@ button.dt-hero-tag-link:hover {
 }
 
 .dt-episode-cell:hover {
-  background: hsla(0, 0%, 100%, 0.12);
+  background: rgba(var(--hg-ink), 0.12);
 }
 
 /* 展开/收起按钮：放在网格外，避免收起时被裁切而无法再次展开 */
@@ -364,13 +472,13 @@ button.dt-hero-tag-link:hover {
   gap: 6px;
   width: max-content;
   max-width: 100%;
-  height: 36px;
-  margin: 14px auto 0;
+  height: var(--dt-toggle-h);
+  margin: var(--dt-toggle-mt) auto 0;
   padding: 0 16px;
-  border: 1px solid hsla(0, 0%, 100%, 0.16);
+  border: 1px solid rgba(var(--hg-ink), 0.16);
   border-radius: 18px;
   background: transparent;
-  color: hsla(0, 0%, 100%, 0.68);
+  color: rgba(var(--hg-ink), 0.68);
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
@@ -380,13 +488,13 @@ button.dt-hero-tag-link:hover {
 
 .dt-episode-toggle:hover,
 .dt-episode-toggle-open {
-  border-color: hsla(0, 0%, 100%, 0.3);
-  background: hsla(0, 0%, 100%, 0.08);
-  color: #fff;
+  border-color: rgba(var(--hg-ink), 0.3);
+  background: rgba(var(--hg-ink), 0.08);
+  color: var(--hg-text-strong);
 }
 
 .dt-episode-toggle:focus-visible {
-  outline: 2px solid hsla(0, 0%, 100%, 0.6);
+  outline: 2px solid rgba(var(--hg-ink), 0.6);
   outline-offset: 2px;
 }
 
@@ -407,22 +515,22 @@ button.dt-hero-tag-link:hover {
   position: relative;
   z-index: 1;
   width: 1240px;
-  margin: 50px auto 0;
-  color: hsla(0, 0%, 100%, 0.95);
+  margin: var(--dt-section-gap) auto 0;
+  color: rgba(var(--hg-ink), 0.95);
 }
 
 .dt-detail-section {
-  margin-top: 60px;
+  margin-top: var(--dt-detail-gap);
 }
 
 .dt-section-header {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  height: 28px;
-  margin-bottom: 24px;
+  height: var(--dt-header-h);
+  margin-bottom: var(--dt-header-mb);
   font-size: 20px;
-  line-height: 28px;
+  line-height: var(--dt-header-h);
 }
 
 .dt-heading {
@@ -433,7 +541,7 @@ button.dt-hero-tag-link:hover {
 
 .dt-heading strong,
 .dt-heading span {
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-size: 20px;
   font-weight: 500;
   line-height: 28px;
@@ -444,25 +552,26 @@ button.dt-hero-tag-link:hover {
   width: 3.5px;
   height: 3.5px;
   border-radius: 50%;
-  background: hsla(0, 0%, 100%, 0.4);
+  background: rgba(var(--hg-ink), 0.4);
 }
 
 .dt-detail-header {
   margin: 0 0 16px;
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-size: 20px;
   font-weight: 500;
   line-height: 32px;
   opacity: 0.9;
 }
 
-/* ===== 热评横排 ===== */
-/* 热评横排：一屏 4 张（与原站一致），超出部分隐藏（原站另有左右箭头轮播，暂不实现） */
+/* ===== 热评（分段展示 + lazy） ===== */
+/* 4 列网格：默认 2 行 8 条，「展开更多」每次 +8；「全部热评」页整页网格复用。
+   卡片定高 + content-visibility:auto：追加/滚动时既有内容零位移、视口外跳过渲染 */
 .dt-review-list {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   width: 100%;
-  overflow: hidden;
 }
 
 .dt-review-card {
@@ -472,11 +581,14 @@ button.dt-hero-tag-link:hover {
   gap: 16px;
   flex: 0 0 calc(25% - 12px);
   width: calc(25% - 12px);
-  height: 138px;
+  height: var(--dt-review-h);
   padding: 16px;
   border-radius: 12px;
-  background: hsla(0, 0%, 100%, 0.07);
+  background: rgba(var(--hg-ink), 0.07);
   overflow: hidden;
+  /* 全量可达数千张：视口外卡片跳过渲染，占位高度恒定防滚动条跳动 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--dt-review-h);
 }
 
 .dt-review-meta {
@@ -509,12 +621,12 @@ button.dt-hero-tag-link:hover {
 
 .dt-review-avatar-empty {
   display: inline-block;
-  background: hsla(0, 0%, 100%, 0.1);
+  background: rgba(var(--hg-ink), 0.1);
 }
 
 .dt-review-name {
   flex: 0 1 auto;
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-size: 12px;
   line-height: 16px;
   opacity: 0.8;
@@ -536,7 +648,7 @@ button.dt-hero-tag-link:hover {
 
 .dt-review-date {
   flex: none;
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
@@ -545,11 +657,11 @@ button.dt-hero-tag-link:hover {
 .dt-review-content {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: var(--dt-review-lines);
   margin: 0;
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-size: 14px;
-  line-height: 22px;
+  line-height: var(--dt-review-line-h);
   opacity: 0.8;
   white-space: pre-wrap;
   overflow: hidden;
@@ -579,13 +691,13 @@ button.dt-hero-tag-link:hover {
   width: 100%;
   border-radius: 12px;
   overflow: hidden;
-  background: hsla(0, 0%, 100%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
 }
 
 .dt-img {
   display: block;
   width: 100%;
-  aspect-ratio: 158 / 216;
+  aspect-ratio: var(--dt-poster-ratio);
   object-fit: cover;
   transition: transform 0.2s ease-out;
 }
@@ -619,7 +731,7 @@ button.dt-hero-tag-link:hover {
 .dt-card-title {
   width: 100%;
   margin: 12px 0 8px;
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-size: 18px;
   font-weight: 400;
   line-height: 28px;
@@ -636,22 +748,9 @@ button.dt-hero-tag-link:hover {
   row-gap: 8px;
 }
 
+/* 卡片标签（详情页「相关短剧」）：盒模型来自 meta.css 的 .hg-tag--card，这里只留宽度上限 */
 .dt-tag {
-  display: flex;
-  align-items: center;
-  height: 25px;
-  margin-right: 6px;
-  padding: 4px 8px;
   max-width: 100px;
-  border-radius: 4px;
-  background: hsla(0, 0%, 88%, 0.06);
-  color: hsla(0, 0%, 100%, 0.5);
-  font-size: 12px;
-  line-height: 17px;
-  opacity: 0.8;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* 播放入口占位提示（播放页接入前的临时反馈） */
@@ -663,13 +762,225 @@ button.dt-hero-tag-link:hover {
   z-index: 999;
   padding: 10px 20px;
   border-radius: 12px;
-  background: rgba(38, 39, 41, 0.95);
-  color: hsla(0, 0%, 100%, 0.9);
+  background: var(--hg-glass);
+  color: rgba(var(--hg-ink), 0.9);
   font-size: 14px;
   line-height: 22px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 12px 32px rgba(var(--hg-shadow-ink), 0.28);
   pointer-events: none;
   white-space: nowrap;
+}
+
+/* 热评区块操作区：展开更多（列表下方居中）+ 查看全部热评（头部右侧入口） */
+.dt-review-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.dt-review-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 24px;
+  border: 1px solid rgba(var(--hg-ink), 0.16);
+  border-radius: 18px;
+  background: transparent;
+  color: rgba(var(--hg-ink), 0.68);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease-out, border-color 0.15s ease-out,
+    color 0.15s ease-out;
+}
+
+.dt-review-more:hover {
+  border-color: rgba(var(--hg-ink), 0.3);
+  background: rgba(var(--hg-ink), 0.08);
+  color: var(--hg-text-strong);
+}
+
+.dt-review-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: rgba(var(--hg-ink), 0.5);
+  font-size: 14px;
+  line-height: 22px;
+  cursor: pointer;
+  transition: color 0.15s ease-out;
+}
+
+.dt-review-all:hover {
+  color: rgba(var(--hg-ink), 0.9);
+}
+
+.dt-review-all-arrow {
+  width: 16px;
+  height: 16px;
+}
+
+/* ===== 全部热评页（#/reviews/:id，数据命中详情页预加载缓存秒开） ===== */
+.rv-page {
+  padding-top: 118px;
+}
+
+.rv-header {
+  margin-bottom: 28px;
+}
+
+.rv-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rv-title {
+  margin: 0;
+  color: rgba(var(--hg-ink), 0.95);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 36px;
+}
+
+.rv-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(var(--hg-ink), 0.45);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.rv-series-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: rgba(var(--hg-ink), 0.5);
+  font-size: 14px;
+  line-height: 22px;
+  cursor: pointer;
+  transition: color 0.15s ease-out;
+}
+
+.rv-series-link:hover {
+  color: #fa7705;
+}
+
+.rv-series-arrow {
+  width: 14px;
+  height: 14px;
+}
+
+.rv-list {
+  margin-top: 4px;
+}
+
+.rv-sentinel {
+  width: 100%;
+  height: 1px;
+}
+
+.rv-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.rv-done {
+  color: rgba(var(--hg-ink), 0.3);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* ===== 分块加载：局部骨架 / 区块错误态 / 热评进度 / 播放排队 ===== */
+
+/* 骨架屏系统性约定：骨架 = 真实组件的加载态。
+   Skeletons.jsx 直接复用真实布局类（dt-hero / dt-episode-grid / dt-section /
+   dt-review-list / dt-card-container）与真实卡片组件的 skeleton 变体，
+   尺寸全部走上方共享令牌 —— 不存在第二套手写平行尺寸，改样式骨架自动跟随。
+   此处仅保留骨架独有的微光填充辅助类。 */
+
+/* 骨架海报/封面填充：撑满真实图片容器（容器尺寸由真实类决定） */
+.sk-fill {
+  width: 100%;
+  height: 100%;
+}
+
+/* 区块错误态：只占本区块，不影响其他区块 */
+.dt-block-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(var(--hg-ink), 0.05);
+  color: rgba(var(--hg-ink), 0.55);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.dt-block-retry {
+  flex: none;
+  padding: 3px 14px;
+  border: 1px solid rgba(var(--hg-ink), 0.2);
+  border-radius: 14px;
+  background: transparent;
+  color: rgba(var(--hg-ink), 0.75);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  transition: background 0.15s ease-out, border-color 0.15s ease-out;
+}
+
+.dt-block-retry:hover {
+  border-color: rgba(var(--hg-ink), 0.36);
+  background: rgba(var(--hg-ink), 0.08);
+}
+
+/* 热评后台续页进度（头部右侧，加载完成即消失） */
+.dt-reviews-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(var(--hg-ink), 0.4);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dt-reviews-spinner,
+.dt-btn-spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(var(--hg-ink), 0.2);
+  border-top-color: rgba(var(--hg-ink), 0.75);
+  border-radius: 50%;
+  animation: dt-spin 0.8s linear infinite;
+}
+
+.dt-btn-spinner {
+  width: 16px;
+  height: 16px;
+  border-color: rgba(var(--hg-ink), 0.35);
+  border-top-color: var(--hg-text-strong);
+}
+
+@keyframes dt-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* 窄屏兜底：容器宽度自适应（桌面窗口可缩放） */
@@ -709,11 +1020,11 @@ button.dt-hero-tag-link:hover {
   border-radius: 50%;
   object-fit: cover;
   display: block;
-  background: hsla(0, 0%, 100%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
 }
 
 .ch-avatar-empty {
-  background: hsla(0, 0%, 100%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
 }
 
 /* 头像右下角蓝V认证标识（28×28，对照原站 pc-official-icon） */
@@ -743,7 +1054,7 @@ button.dt-hero-tag-link:hover {
 
 .ch-name {
   margin: 0;
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-family: 'PingFang SC', sans-serif;
   font-size: 26px;
   font-weight: 500;
@@ -761,7 +1072,7 @@ button.dt-hero-tag-link:hover {
 
 .ch-role {
   margin-top: 4px;
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   font-family: 'PingFang SC', sans-serif;
   font-size: 16px;
   font-weight: 400;
@@ -771,7 +1082,7 @@ button.dt-hero-tag-link:hover {
 .ch-desc {
   margin: 8px 0 0;
   max-width: 800px;
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   font-family: 'PingFang SC', sans-serif;
   font-size: 16px;
   font-weight: 400;
@@ -791,7 +1102,7 @@ button.dt-hero-tag-link:hover {
 }
 
 .ch-stat-value {
-  color: hsla(0, 0%, 100%, 0.95);
+  color: rgba(var(--hg-ink), 0.95);
   font-family: 'Oswald', 'PingFang SC', sans-serif;
   font-size: 22px;
   font-weight: 500;
@@ -799,7 +1110,7 @@ button.dt-hero-tag-link:hover {
 }
 
 .ch-stat-label {
-  color: hsla(0, 0%, 100%, 0.5);
+  color: rgba(var(--hg-ink), 0.5);
   font-family: 'PingFang SC', sans-serif;
   font-size: 14px;
   font-weight: 400;
@@ -824,7 +1135,7 @@ button.dt-hero-tag-link:hover {
   border: 0;
   background: none;
   cursor: pointer;
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   font-family: 'PingFang SC', sans-serif;
   font-size: 20px;
   font-weight: 500;
@@ -833,7 +1144,7 @@ button.dt-hero-tag-link:hover {
 }
 
 .ch-tab:hover {
-  color: hsla(0, 0%, 100%, 0.7);
+  color: rgba(var(--hg-ink), 0.7);
 }
 
 .ch-tab-active,
@@ -860,7 +1171,7 @@ button.dt-hero-tag-link:hover {
   width: 100%;
   border-radius: 8px;
   overflow: hidden;
-  background: hsla(0, 0%, 100%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
 }
 
 .ch-card-cover {
@@ -889,7 +1200,7 @@ button.dt-hero-tag-link:hover {
 
 .ch-card-title {
   margin-top: 10px;
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   font-family: 'PingFang SC', sans-serif;
   font-size: 15px;
   font-weight: 400;
@@ -908,21 +1219,11 @@ button.dt-hero-tag-link:hover {
   row-gap: 8px;
 }
 
-.ch-card-tag {
-  display: flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 4px;
-  margin-right: 6px;
-  background: hsla(0, 0%, 88%, 0.06);
-  border-radius: 6px;
-  font-family: 'PingFang SC', sans-serif;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 16px;
-  color: hsla(0, 0%, 100%, 0.5);
-  opacity: 0.8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* 演员卡迷你标签：规格同 meta.css 的 .hg-tag--mini（与播放页推荐卡同款），无需再声明 */
+
+/* ===== 浅色主题：封面放大底图只保留一点点氛围色 =====
+   深色下 0.45 不透明度的放大封面是"氛围"，浅色下同样的透明度会整页发白、发灰，
+   所以浅色里把它压到 0.16，并让渐隐带收敛到首屏（详情/选集标题往下的区域回到干净的浅底）。 */
+html[data-theme='light'] .dt-bg-img {
+  opacity: 0.22;
 }

@@ -1,12 +1,12 @@
 {
-  "version": "1.0.1",
+  "version": "2.0.1",
   "name": "hongguotv-desktop",
   "description": "好看的短剧尽在红果短剧",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "start": "node electron-starter.js",
-    "desktop": "vite build && node electron-starter.js",
+    "start": "electron --no-sandbox .",
+    "desktop": "vite build && electron --no-sandbox .",
     "pack:win": "vite build && electron-builder --win --x64 --arm64 --config electron-builder.config.cjs --publish never",
     "pack:win:x64": "vite build && electron-builder --win --x64 --config electron-builder.config.cjs --publish never",
     "pack:win:arm64": "vite build && electron-builder --win --arm64 --config electron-builder.config.cjs --publish never",

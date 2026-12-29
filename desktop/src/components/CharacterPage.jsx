@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { fetchCharacter } from '../api.js';
+import { fetchCharacter, prefetchDetail, cancelPrefetch } from '../api.js';
 import { SkeletonCharacter } from './Skeletons.jsx';
 import Tip from './Tooltip.jsx';
+import { formatCount, parseTags } from '../seriesMeta.js';
 import officialVPng from '../assets/official-v.png';
 import registeredPng from '../assets/registered.png';
 
@@ -10,21 +11,6 @@ import registeredPng from '../assets/registered.png';
 //             + 关注/粉丝/获赞
 //   下方：最新短剧 / 最热短剧 tabs + 短剧网格（5 列）
 // onOpen(seriesId)：点击短剧卡片 → 切换到该剧详情。
-
-function formatCount(text) {
-  const s = String(text || '').trim();
-  if (!/^\d+$/.test(s)) return s;
-  const n = Number(s);
-  if (n >= 100000000) {
-    const y = n / 100000000;
-    return `${Number.isInteger(y) ? y : y.toFixed(1)}亿`;
-  }
-  if (n >= 10000) {
-    const w = n / 10000;
-    return `${Number.isInteger(w) ? w : w.toFixed(1)}万`;
-  }
-  return s;
-}
 
 export default function CharacterPage({ characterId, onOpen }) {
   const [data, setData] = useState(null);
@@ -164,13 +150,10 @@ export default function CharacterPage({ characterId, onOpen }) {
 }
 
 function CharacterCard({ item, onOpen }) {
-  const tags = String(item.tags || '')
-    .split('/')
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 3);
+  const tags = parseTags(item.tags).slice(0, 3);
   return (
-    <a className="ch-card" href="#" onClick={(e) => { e.preventDefault(); onOpen && onOpen(item.id); }}>
+    <a className="ch-card" href="#" onClick={(e) => { e.preventDefault(); onOpen && onOpen(item.id); }}
+      onMouseEnter={() => prefetchDetail(item.id)} onMouseLeave={() => cancelPrefetch(item.id)}>
       <div className="ch-card-cover-box">
         <img className="ch-card-cover" src={item.cover} alt={item.title} loading="lazy" />
         {item.heatText && <span className="ch-card-heat">{item.heatText}</span>}
@@ -179,7 +162,7 @@ function CharacterCard({ item, onOpen }) {
       {tags.length > 0 && (
         <div className="ch-card-tags">
           {tags.map((t, i) => (
-            <span className="ch-card-tag" key={i}>{t}</span>
+            <span className="hg-tag hg-tag--mini ch-card-tag" key={i}>{t}</span>
           ))}
         </div>
       )}

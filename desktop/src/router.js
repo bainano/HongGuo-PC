@@ -5,6 +5,7 @@
 //   #/category/:type(/:tag)?page=N      分类页（type: real-drama/comic-drama/ai-drama，tag 为题材名）
 //   #/rank/:slug?page=N                 榜单页（slug: hot-drama/hot-real-drama/hot-ai-drama/hot-comic-drama）
 //   #/detail/:seriesId                  详情页
+//   #/reviews/:seriesId                 全部热评页
 //   #/player/:seriesId(/:episodeId)     播放页
 //   #/character/:characterId            演员页
 //   #/search/:keyword?page=N            搜索页
@@ -18,14 +19,20 @@ export const HOME_ENTRY = Object.freeze({
   rankType: 'hot-drama',
   rankPage: 1,
   detailId: null,
+  reviewsId: null,
   characterId: null,
   playerSeriesId: null,
   playerEpisodeId: null,
+  // 播放页起播秒数（开关切换接力进度用，只在会话内有效，不写进地址）
+  playerStartTime: 0,
+  // 推荐页起播条目（开关切换把推荐页交接来/去时用，同样只在会话内有效）
+  recommendStartId: null,
   searchKeyword: null,
-  searchPage: 1
+  searchPage: 1,
+  mineTab: 'favorites'
 });
 
-const NAV_OF = { home: 'home', category: 'category', rank: 'rank' };
+const NAV_OF = { home: 'home', category: 'category', rank: 'rank', recommend: 'recommend' };
 
 function safeDecode(s) {
   try {
@@ -62,12 +69,21 @@ export function parseHash(hash) {
       };
     case 'detail':
       return seg[1] ? { view: 'detail', detailId: seg[1] } : { view: 'home' };
+    case 'reviews':
+      return seg[1] ? { view: 'reviews', reviewsId: seg[1] } : { view: 'home' };
     case 'player':
       return seg[1]
         ? { view: 'player', playerSeriesId: seg[1], playerEpisodeId: seg[2] || null }
         : { view: 'home' };
     case 'character':
       return seg[1] ? { view: 'character', characterId: seg[1] } : { view: 'home' };
+    case 'recommend':
+      return { view: 'recommend' };
+    case 'mine':
+      return {
+        view: 'mine',
+        mineTab: seg[1] === 'likes' || seg[1] === 'history' ? seg[1] : 'favorites'
+      };
     case 'search':
       return seg[1]
         ? { view: 'search', searchKeyword: seg[1], searchPage: page }
@@ -96,12 +112,18 @@ export function entryToHash(e) {
       return `#/rank/${e.rankType || HOME_ENTRY.rankType}${pageQS(e.rankPage)}`;
     case 'detail':
       return `#/detail/${e.detailId}`;
+    case 'reviews':
+      return `#/reviews/${e.reviewsId}`;
     case 'player':
       return `#/player/${e.playerSeriesId}${
         e.playerEpisodeId ? '/' + e.playerEpisodeId : ''
       }`;
     case 'character':
       return `#/character/${e.characterId}`;
+    case 'recommend':
+      return '#/recommend';
+    case 'mine':
+      return `#/mine/${e.mineTab || 'favorites'}`;
     case 'search':
       return `#/search/${encodeURIComponent(e.searchKeyword || '')}${pageQS(e.searchPage)}`;
     default:

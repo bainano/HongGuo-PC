@@ -1,0 +1,40 @@
+/* Apple（iOS / macOS）风格加载指示器 —— 12 条圆角短棒绕中心旋转、透明度依次渐隐 */
+.apple-loader {
+  position: relative;
+  display: block;
+  color: rgba(var(--hg-ink), 0.9);
+}
+
+/* 每条棒独占一层透明盒子，盒子绕中心旋转到各自角度 */
+.apple-loader-bar {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform: rotate(calc(var(--i) * 30deg));
+}
+
+.apple-loader-bar::before {
+  content: '';
+  position: absolute;
+  top: 0.06em;
+  left: 50%;
+  width: 0.09em;
+  height: 0.24em;
+  margin-left: -0.045em;
+  border-radius: 0.05em;
+  background: currentColor;
+  animation: apple-loader-fade 1s linear infinite;
+  /* 负延迟：第 i 条比前一条晚一点，整体看是一道高光在转 */
+  animation-delay: calc(var(--i) * -0.0833s);
+}
+
+@keyframes apple-loader-fade {
+  0% { opacity: 0.95; }
+  100% { opacity: 0.12; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apple-loader-bar::before {
+    animation-duration: 2s;
+  }
+}

@@ -1,0 +1,94 @@
+/* ============================================================
+   元信息基元：评分 / 热度 / 标签
+   ------------------------------------------------------------
+   全站唯一真源。页面只覆写差异：
+     · 尺寸差异走 CSS 变量（--hg-score-icon / --hg-heat-icon / --hg-heat-size）
+     · 档位差异走修饰类（.hg-tag--card / --mini / --lg）
+   原来详情页 / 播放页 / 卡片各自复制一整套声明，改一处要改五处。
+   ============================================================ */
+
+/* ---- 评分 chip（橙色淡底 + 星标）---- */
+.hg-meta-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(250, 119, 5, 0.1);
+  color: rgb(250, 119, 5);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.hg-meta-score > svg {
+  flex: none;
+  display: block;
+  width: var(--hg-score-icon, 16px);
+  height: var(--hg-score-icon, 16px);
+}
+
+/* ---- 热度（裸灰字 + 火苗，无底色）---- */
+.hg-meta-heat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: rgba(var(--hg-ink), 0.4);
+  font-size: var(--hg-heat-size, 12px);
+  line-height: var(--hg-heat-lh, 20px);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.hg-meta-heat > svg {
+  flex: none;
+  display: block;
+  width: var(--hg-heat-icon, 18px);
+  height: var(--hg-heat-icon, 18px);
+}
+
+/* ---- 标签胶囊共用盒（对齐/省略号；字体随各自容器继承）---- */
+.hg-tag {
+  align-items: center;
+  font-size: 12px;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 卡片档：榜单 / 分类 / 详情卡 / 首页卡（25px 高） */
+.hg-tag--card {
+  display: flex;
+  height: 25px;
+  margin-right: 6px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(var(--hg-ink), 0.06);
+  color: rgba(var(--hg-ink), 0.5);
+  line-height: 17px;
+  opacity: 0.8;
+}
+
+/* 迷你档：演员卡 / 播放页推荐卡（22px 高） */
+.hg-tag--mini {
+  display: flex;
+  height: 22px;
+  margin-right: 6px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgba(var(--hg-ink), 0.06);
+  color: rgba(var(--hg-ink), 0.5);
+  font-family: 'PingFang SC', sans-serif;
+  line-height: 16px;
+  opacity: 0.8;
+}
+
+/* 大信息档：详情 hero / 播放页侧栏（底色与字色由上下文给） */
+.hg-tag--lg {
+  display: inline-flex;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 6px;
+  line-height: 20px;
+}

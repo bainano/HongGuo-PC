@@ -1,43 +1,28 @@
-import React, { useEffect, useState } from 'react';
-import { fetchSearch, fetchSeries } from '../api.js';
+import React, { useEffect, useRef, useState } from 'react';
+import { fetchSearch, fetchSeries, prefetchDetail, cancelPrefetch } from '../api.js';
 import { HeatIcon, PlayIcon } from './Icons.jsx';
 import { SkeletonListCard } from './Skeletons.jsx';
+import Pagination from './Pagination.jsx';
+import { parseCardTags } from '../seriesMeta.js';
 
-// 搜索页（对照原站 /search/:keyword 结构）：结果列表（封面+标题高亮+热度+题材+简介+选集+播放正片）→ 分页
-// 结果卡片直接复用榜单页 rank-* 结构与样式（选集按钮/展开收起完全一致），差异点：
-//   无名次角标、标题命中关键词高亮（#fa7705）、题材行首带「短剧」、无评分/状态胶囊
-// 数据源：后端 /api/search（官网 PC 搜索同源接口：题材/热度/总页数/集数）
+// 搜索页（对照原站 /search/:keyword 真实 DOM/CSS 1:1）：
+//   页头（「kw」的搜索结果）→ 结果列表 → 分页
+// 数据源：后端 /api/search 首选官网同源签名接口（字段/排序/分页与官网一致），
+// 回退链自动 detail 增强并剔除死卡，因此卡片的热度/题材/收藏点赞/简介均有值。
+// 与官网对齐的关键决策：
+//   - 卡片复用 rank-* 结构，本作用域内以 sr 覆写为搜索页专属尺寸（gap24/圆角12/按钮48）
+//   - 题材行直接展示后端 categories（首位即内容形态：漫剧/AI剧…），不再硬编码「短剧」
+//   - 分页用全局统一组件 Pagination.jsx（官网窗口算法与样式收敛在该组件）
+//   - 当前页仍可点击（失败后点当前页 = 重试），官网用 a 链接、应用内用按钮等价
+//   - 429（上游限流）按后端 retryAfterMs 倒计时自动重试，期间不清空已有内容
+//   - 简介两行截断，溢出时 hover 展示全文浮层（官网 pc-tooltip）
 
-// 分页箭头（与榜单页/分类页同款）
-function Arrow({ dir }) {
-  const d =
-    dir === 'prev'
-      ? 'M8.123 1.89a.563.563 0 0 0-.796 0L3.615 5.602a.563.563 0 0 0 0 .796l3.712 3.712a.563.563 0 0 0 .796-.795L4.808 6l3.315-3.315a.563.563 0 0 0 0-.795'
-      : 'M3.877 10.11c.22.22.576.22.796 0l3.712-3.712a.563.563 0 0 0 0-.796L4.673 1.89a.563.563 0 0 0-.796.795L7.192 6 3.877 9.315a.563.563 0 0 0 0 .795';
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="12"
-      height="12"
-      fill="none"
-      overflow="visible"
-      preserveAspectRatio="none"
-      style={{ display: 'block' }}
-      viewBox="0 0 12 12"
-      className="rank-arrow"
-      aria-hidden="true"
-    >
-      <path fill="#fff" fillOpacity={dir === 'prev' ? '0.2' : '0.7'} fillRule="evenodd" d={d} clipRule="evenodd" />
-    </svg>
-  );
-}
-
-// 选集展开/收起箭头（与榜单页同款）
+// 选集展开/收起箭头
 function ExpandIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" preserveAspectRatio="none" aria-hidden="true">
       <path
-        stroke="white"
+        stroke="currentColor"
         strokeOpacity="0.95"
         strokeWidth="1.5"
         strokeLinecap="round"
@@ -48,14 +33,14 @@ function ExpandIcon() {
   );
 }
 
-// 题材分隔圆点（与榜单页同款）
+// 题材分隔圆点
 function CategoryDot() {
   return (
     <svg className="rank-tag-dot" viewBox="0 0 2 2" fill="none" preserveAspectRatio="none" aria-hidden="true">
       <path
         fillRule="evenodd"
         clipRule="evenodd"
-        fill="white"
+        fill="currentColor"
         fillOpacity="0.5"
         d="M1 2C1.55228 2 2 1.55228 2 1C2 0.447715 1.55228 0 1 0C0.447715 0 0 0.447715 0 1C0 1.55228 0.447715 2 1 2Z"
       />
@@ -84,7 +69,7 @@ function Highlight({ text, keyword }) {
   );
 }
 
-// 总集数：优先后端 episodeCount，兜底从 badge（如“全46集”）解析
+// 总集数：优先后端 episodeCount，兜底从 badge（如「全46集」「更新了46集」）解析
 function totalEpisodes(it) {
   return (
     it.episodeCount ||
@@ -93,50 +78,54 @@ function totalEpisodes(it) {
   );
 }
 
-export default function SearchPage({ keyword, initialPage = 1, onParamsChange, onOpen, onPlay }) {
-  const [page, setPage] = useState(initialPage);
+const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
+
+export default function SearchPage({ keyword, initialPage = 1, onParamsChange, onOpen, onPlay, onNavigate }) {
+  // 关键词+页码合并为单一状态：换词必然回到第 1 页，
+  // 从根上消灭旧实现「重置 effect 与请求 effect 同帧竞争」导致的废请求/闪烁
+  const [query, setQuery] = useState({ keyword, page: Math.max(1, Number(initialPage) || 1) });
+  if (query.keyword !== keyword) {
+    // render 期同步（React 官方推荐的 props 派生 state 模式），不会多渲染一帧旧内容
+    setQuery({ keyword, page: 1 });
+  }
+
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
-  // 展开选集的卡片（对照原站：默认收起，点箭头展开/收起）
   const [expandedId, setExpandedId] = useState(null);
+  const [pendingEp, setPendingEp] = useState(null); // 正在解析单集 ID 的 `${id}:${n}`
+  const [rateUntil, setRateUntil] = useState(0); // 429 限流倒计时截止时间戳
+  const [tick, setTick] = useState(0); // 驱动倒计时文案
+  const [tip, setTip] = useState(null); // 简介浮层 {title, text, x, y}
+  const dataRef = useRef(null);
 
-  // 关键词变化时重置到第 1 页（新搜索入口 initialPage 恒为 1，与此一致）
-  // 同时清空旧结果，优先展示骨架，避免残留上一关键词内容
+  const commitData = (d) => {
+    dataRef.current = d;
+    setData(d);
+  };
+
+  // URL 驱动（前进/后退、地址直达）：外部页码变化时同步
   useEffect(() => {
-    setPage(1);
-    setExpandedId(null);
-    setData(null);
-    setError(null);
-  }, [keyword]);
+    setQuery((q) => (q.keyword === keyword && q.page === (Number(initialPage) || 1) ? q : { keyword, page: Math.max(1, Number(initialPage) || 1) }));
+  }, [keyword, initialPage]);
 
-  // URL 驱动（后退/前进、地址直达）：外部页码变化时同步
-  useEffect(() => {
-    setPage(initialPage);
-  }, [initialPage]);
-
-  // 搜索结果（关键词 / 页码联动）
-  // 兜底机制（与 api.js getJSON 的自动重试配合）：
-  // 内容加载【完成前】绝不截断已有内容、也绝不提前报错，判定规则如下——
-  //   1) 发起新请求时不 setData(null)，保留上一页已加载内容（仅首屏/新关键词清空）；
-  //   2) 仅在请求彻底完成（成功或重试耗尽）后才做成功/失败判定；
-  //   3) 失败判定：若全程都未能取到任何内容（data 为空）才展示“加载失败”，
-  //      否则保留上一页内容、不抛错，等待用户再次点击即可重试，
-  //      从而优先保证内容可见、最大化加载成功率。
+  // 数据请求：唯一触发源是 query，一次变更一次请求
   useEffect(() => {
     let alive = true;
     setLoading(true);
     setError(null);
-    fetchSearch(keyword, page)
+    setTip(null);
+    fetchSearch(query.keyword, query.page)
       .then((d) => {
-        if (!alive) return;
-        setData(d);
+        if (alive) commitData(d);
       })
       .catch((e) => {
         if (!alive) return;
-        // 关键判定：内容加载完成前不触发截断/报错；
-        // 仅当全程都未能取到任何内容时才视为失败
-        if (!data) setError(e.message);
+        if (e.status === 429) {
+          setRateUntil(Date.now() + Math.max(Number(e.retryAfterMs) || 0, 4000));
+        }
+        // 内容加载完成前不截断已有内容：有旧页则保留展示，仅首屏失败才报错
+        if (!dataRef.current) setError(e);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -144,51 +133,60 @@ export default function SearchPage({ keyword, initialPage = 1, onParamsChange, o
     return () => {
       alive = false;
     };
-  }, [keyword, page]);
+  }, [query]);
+
+  // 换关键词：滚动回顶并清空旧数据（新关键词首屏展示骨架，而非残留旧词结果）
+  const lastKeywordRef = useRef(keyword);
+  useEffect(() => {
+    if (lastKeywordRef.current === keyword) return;
+    lastKeywordRef.current = keyword;
+    commitData(null);
+    window.scrollTo(0, 0);
+  }, [keyword]);
+
+  // 换页/换词收起展开的选集
+  useEffect(() => {
+    setExpandedId(null);
+  }, [query]);
+
+  // 限流倒计时：归零自动重试一次
+  useEffect(() => {
+    if (!rateUntil) return undefined;
+    const timer = setInterval(() => {
+      setTick(Date.now());
+      if (Date.now() >= rateUntil) {
+        clearInterval(timer);
+        setRateUntil(0);
+        setQuery((q) => ({ ...q })); // 新对象引用触发重新请求
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [rateUntil]);
 
   const items = data?.items || null;
   const totalPages = Math.max(Number(data?.totalPages) || 0, 1);
 
   const gotoPage = (p) => {
-    if (p < 1 || p > totalPages || p === page) return;
-    setPage(p);
+    if (p < 1 || p > totalPages || loading) return;
+    // 允许点击当前页重试（此前 p===page 直接 return，页码加载失败后再点无反应）
+    setQuery({ keyword: query.keyword, page: p });
     onParamsChange && onParamsChange(p);
     window.scrollTo(0, 0);
   };
 
-  // 分页页码：≤7 页全显；更多时用窗口（1 … 当前±1 … 末页），与分类页一致
-  const pageItems = (() => {
-    if (totalPages <= 7) {
-      return Array.from({ length: totalPages }, (_, i) => ({
-        type: 'page',
-        page: i + 1
-      }));
-    }
-    const set = new Set([1, totalPages, page, page - 1, page + 1]);
-    if (page <= 4) [2, 3, 4].forEach((n) => set.add(n));
-    if (page >= totalPages - 3) {
-      [totalPages - 3, totalPages - 2, totalPages - 1].forEach((n) => set.add(n));
-    }
-    const sorted = [...set].filter((n) => n >= 1 && n <= totalPages).sort((a, b) => a - b);
-    const list = [];
-    let prev = 0;
-    for (const n of sorted) {
-      if (prev && n - prev > 1) list.push({ type: 'gap', key: `gap-${prev}` });
-      list.push({ type: 'page', page: n });
-      prev = n;
-    }
-    return list;
-  })();
-
   // 选集点击：按集号播放（详情接口补该集 ID；失败则从第 1 集播）
   const playEpisode = async (it, n) => {
-    if (!onPlay) return;
+    if (!onPlay || pendingEp) return;
+    setPendingEp(`${it.id}:${n}`);
     let episodeId = null;
     try {
       const detail = await fetchSeries(it.id);
       const ep = detail && Array.isArray(detail.episodes) ? detail.episodes[n - 1] : null;
       if (ep && ep.id) episodeId = ep.id;
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      setPendingEp(null);
+    }
     onPlay(it.id, episodeId);
   };
 
@@ -197,19 +195,63 @@ export default function SearchPage({ keyword, initialPage = 1, onParamsChange, o
     if (onOpen) onOpen(id);
   };
 
+  // 简介溢出时 hover 展示全文浮层（对照官网 pc-tooltip：320px 深灰卡片）
+  const showTip = (e, it) => {
+    const el = e.currentTarget;
+    if (el.scrollHeight <= el.clientHeight + 2) return;
+    const rect = el.getBoundingClientRect();
+    const x = clamp(rect.left, 16, window.innerWidth - 336);
+    const y = Math.max(rect.top - 12, 84);
+    setTip({ title: it.title, text: String(it.description || ''), x, y });
+  };
+
+  const rateLeft = rateUntil ? Math.max(0, Math.ceil((rateUntil - (tick || Date.now())) / 1000)) : 0;
+  const isLimited = error && error.status === 429;
+  const firstTag = (it) => String(it.title || '剧').slice(0, 1);
+
   return (
     <div className="sr-root">
       <main className="sr-main">
-        {/* 加载提示：换页/重试期间优先保留上一页内容，仅以提示条告知，不截断 */}
-        {loading && (
-          <div className="sr-loading-bar" role="status" aria-label="加载中">
-            加载中…
+        {/* 页头：仅「kw」的搜索结果（按要求去掉面包屑路径） */}
+        <h1 className="sr-page-title">“{keyword}”的搜索结果</h1>
+
+        {/* 限流/错误态 */}
+        {isLimited && !items && (
+          <div className="sr-ratelimit" role="alert">
+            <p className="sr-ratelimit-title">搜索太频繁，上游暂时限流</p>
+            <p className="sr-ratelimit-desc">
+              {rateLeft > 0 ? `${rateLeft} 秒后自动重试` : '正在重试…'}
+            </p>
+            <button
+              type="button"
+              className="sr-ratelimit-btn"
+              onClick={() => {
+                setRateUntil(0);
+                setQuery((q) => ({ ...q }));
+              }}
+            >
+              立即重试
+            </button>
           </div>
         )}
-        {error && !items && <div className="load-error">内容服务未连接（{error}）</div>}
+        {!isLimited && error && !items && (
+          <div className="sr-error">
+            <div className="load-error">内容服务未连接（{error.message}）</div>
+            <button type="button" className="sr-ratelimit-btn" onClick={() => setQuery((q) => ({ ...q }))}>
+              重试
+            </button>
+          </div>
+        )}
+        {/* 已有内容时遇到限流：顶部细条提示，不打断浏览 */}
+        {isLimited && items && rateLeft > 0 && !loading && (
+          <div className="sr-ratelimit-chip" role="status">
+            上游限流中，{rateLeft} 秒后自动恢复翻页
+          </div>
+        )}
+
         {!items && !error && (
           <ol className="rank-list sr-list" aria-hidden="true">
-            {Array.from({ length: 4 }, (_, i) => (
+            {Array.from({ length: 10 }, (_, i) => (
               <li className="rank-item" key={i}>
                 <SkeletonListCard />
               </li>
@@ -224,51 +266,57 @@ export default function SearchPage({ keyword, initialPage = 1, onParamsChange, o
         )}
         {items && items.length > 0 && (
           <>
-            {/* 结果列表（复用榜单页 rank-* 卡片结构，40px 行距、条目 224px） */}
-            {/* 加载中保留上一页内容并轻微变暗，避免内容被截断 */}
             <ol
               className="rank-list sr-list"
               aria-label={`“${keyword}”的搜索结果`}
               aria-busy={loading || undefined}
-              style={loading && data ? { opacity: 0.55 } : undefined}
+              style={loading ? { opacity: 0.55 } : undefined}
             >
               {items.map((it) => {
                 const total = totalEpisodes(it);
                 const expanded = expandedId === it.id;
-                // 收起态一行 15 格：14 集 + 1 个展开箭头（与榜单页一致）
-                const shown = expanded ? total : total <= 15 ? total : 14;
-                const showToggle = expanded ? total > 0 : total >= 16;
+                // 收起态一行 14 格（48px 按钮）：13 集 + 1 个展开箭头
+                const shown = expanded ? total : total <= 14 ? total : 13;
+                const showToggle = expanded ? total > 0 : total > 14;
                 const categories = Array.isArray(it.categories)
                   ? it.categories
-                  : String(it.tags || '')
-                      .split('·')
-                      .map((t) => t.trim())
-                      .filter(Boolean);
-                // 题材行首带「短剧」（对照原站 doc_type=23 的首位分类）
-                const catList = categories.length > 0 ? ['短剧', ...categories] : [];
+                  : parseCardTags(it.tags);
                 return (
                   <li className="rank-item" key={it.id}>
                     <article
-                      className={
-                        'rank-article' + (expanded ? ' rank-article-expanded' : '')
-                      }
+                      className={'rank-article' + (expanded ? ' rank-article-expanded' : '')}
+                      onMouseEnter={() => prefetchDetail(it.id)}
+                      onMouseLeave={() => cancelPrefetch(it.id)}
                     >
-                      <a
-                        className="rank-cover-link"
-                        href="#"
-                        onClick={(e) => openDetail(e, it.id)}
-                        aria-label={`查看${it.title}`}
-                      >
-                        <img
-                          className="rank-cover"
-                          src={it.cover}
-                          alt={`${it.title}封面`}
-                          loading="lazy"
-                          decoding="async"
-                          width="160"
-                          height="224"
-                        />
-                      </a>
+                      {it.cover ? (
+                        <a
+                          className="rank-cover-link"
+                          href="#"
+                          onClick={(e) => openDetail(e, it.id)}
+                          aria-label={`查看${it.title}`}
+                        >
+                          <img
+                            className="rank-cover"
+                            src={it.cover}
+                            alt={it.title}
+                            loading="lazy"
+                            decoding="async"
+                            width="160"
+                            height="224"
+                          />
+                        </a>
+                      ) : (
+                        <a
+                          className="rank-cover-link sr-cover-empty"
+                          href="#"
+                          onClick={(e) => openDetail(e, it.id)}
+                          aria-label={`查看${it.title}`}
+                        >
+                          <span className="sr-cover-letter" aria-hidden="true">
+                            {firstTag(it)}
+                          </span>
+                        </a>
+                      )}
                       <div className="rank-content">
                         <div className="rank-heading">
                           <h2 className="rank-title">
@@ -294,9 +342,9 @@ export default function SearchPage({ keyword, initialPage = 1, onParamsChange, o
                             {it.likeText && <li>{it.likeText}</li>}
                           </ul>
                         )}
-                        {catList.length > 0 && (
+                        {categories.length > 0 && (
                           <p className="rank-tags">
-                            {catList.map((t, i) => (
+                            {categories.map((t, i) => (
                               <React.Fragment key={i}>
                                 {i > 0 && <CategoryDot />}
                                 <span>{t}</span>
@@ -304,10 +352,18 @@ export default function SearchPage({ keyword, initialPage = 1, onParamsChange, o
                             ))}
                           </p>
                         )}
-                        {it.description && <p className="rank-desc">{it.description}</p>}
+                        {it.description && (
+                          <div className="sr-desc-wrap" onMouseLeave={() => setTip(null)}>
+                            <p className="rank-desc" onMouseEnter={(e) => showTip(e, it)}>
+                              {it.description}
+                            </p>
+                          </div>
+                        )}
                         <div className="rank-episodes" aria-label={`${it.title}选集`}>
                           <a
-                            className="rank-play-button"
+                            className={
+                              'rank-play-button' + (pendingEp === `${it.id}:1` ? ' rank-episode-pending' : '')
+                            }
                             href="#"
                             onClick={(e) => {
                               e.preventDefault();
@@ -323,7 +379,9 @@ export default function SearchPage({ keyword, initialPage = 1, onParamsChange, o
                               {Array.from({ length: shown }, (_, i) => i + 1).map((n) => (
                                 <a
                                   key={n}
-                                  className="rank-episode"
+                                  className={
+                                    'rank-episode' + (pendingEp === `${it.id}:${n}` ? ' rank-episode-pending' : '')
+                                  }
                                   href="#"
                                   onClick={(e) => {
                                     e.preventDefault();
@@ -337,18 +395,10 @@ export default function SearchPage({ keyword, initialPage = 1, onParamsChange, o
                               {showToggle && (
                                 <button
                                   type="button"
-                                  className={
-                                    'rank-more' + (expanded ? ' rank-more-open' : '')
-                                  }
+                                  className={'rank-more' + (expanded ? ' rank-more-open' : '')}
                                   aria-expanded={expanded}
-                                  aria-label={
-                                    expanded
-                                      ? `收起${it.title}剧集`
-                                      : `查看${it.title}全部剧集`
-                                  }
-                                  onClick={() =>
-                                    setExpandedId(expanded ? null : it.id)
-                                  }
+                                  aria-label={expanded ? `收起${it.title}剧集` : `查看${it.title}全部剧集`}
+                                  onClick={() => setExpandedId(expanded ? null : it.id)}
                                 >
                                   <ExpandIcon />
                                 </button>
@@ -363,51 +413,26 @@ export default function SearchPage({ keyword, initialPage = 1, onParamsChange, o
               })}
             </ol>
 
-            {/* 分页（复用榜单页样式） */}
+            {/* 分页：全局统一组件（官网样式与窗口算法）；loading 禁用箭头，点当前页=重试由 gotoPage 保留 */}
             {totalPages > 1 && (
-              <nav className="rank-pagination" aria-label="搜索结果分页">
-                <button
-                  type="button"
-                  className="rank-page rank-arrow-btn"
-                  disabled={page <= 1}
-                  onClick={() => gotoPage(page - 1)}
-                  aria-label="上一页"
-                >
-                  <Arrow dir="prev" />
-                </button>
-                {pageItems.map((it) =>
-                  it.type === 'gap' ? (
-                    <span key={it.key} className="rank-page rank-page-gap" aria-hidden="true">
-                      …
-                    </span>
-                  ) : (
-                    <button
-                      key={it.page}
-                      type="button"
-                      className={
-                        'rank-page' + (it.page === page ? ' rank-page-active' : '')
-                      }
-                      onClick={() => gotoPage(it.page)}
-                      aria-label={`第 ${it.page} 页`}
-                    >
-                      {it.page}
-                    </button>
-                  )
-                )}
-                <button
-                  type="button"
-                  className="rank-page rank-arrow-btn"
-                  disabled={page >= totalPages}
-                  onClick={() => gotoPage(page + 1)}
-                  aria-label="下一页"
-                >
-                  <Arrow dir="next" />
-                </button>
-              </nav>
+              <Pagination
+                page={query.page}
+                totalPages={totalPages}
+                onChange={gotoPage}
+                disabled={loading}
+                ariaLabel="搜索结果分页"
+              />
             )}
           </>
         )}
       </main>
+
+      {/* 简介全文浮层（对照官网 pc-tooltip，仅溢出时出现） */}
+      {tip && (
+        <div className="sr-tip" style={{ left: tip.x, top: tip.y }} role="tooltip" aria-label={`${tip.title}简介`}>
+          {tip.text}
+        </div>
+      )}
     </div>
   );
 }

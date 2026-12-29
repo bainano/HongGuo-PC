@@ -8,6 +8,16 @@ import http from 'node:http';
 import https from 'node:https';
 import categoryContract from '../shared/category-contract.cjs';
 import { createEngineCrypto } from '../shared/engine-crypto.mjs';
+import { webSigner } from './web-signer.mjs';
+
+// openhongguo 播放服务替代层（来源 github.com/jackotom/hongguo-drama）：
+// 修搜索 444、分集 v1_ 新格式、App video_model 签名被封。加载失败时自动退回原引擎。
+let openhongguo = null;
+try {
+  openhongguo = await import('./openhongguo-adapter.mjs');
+} catch (err) {
+  console.warn('[provider] openhongguo 适配层加载失败，退回原引擎:', err?.message || err);
+}
 
 // Electron 内置 Node（BoringSSL）不支持 sm3，用包装器回退到纯 JS 实现。
 const engineCrypto = createEngineCrypto();
@@ -219,14 +229,20 @@ const cards = (rows) =>
 // 官网 Web 搜索结果（/api/search/result）→ 应用卡片字段：
 // 比 App 搜索多出题材分类 categories、热度 heatText、总集数 episodeCount，供搜索页展示
 const SEARCH_PAGE_SIZE = 10; // 官网 Web 搜索接口每页 10 条
+// genre 码 → 内容形态词（对照官网搜索卡题材行首位实测：205=漫剧、203=短剧，其余值官网同样不显示形态词）
+const GENRE_FORM = { 203: "短剧", 205: "漫剧" };
+
 function webResultCard(row) {
   const video = row?.video_data && typeof row.video_data === "object" ? row.video_data : {};
   const id = String(video.series_id || row?.keyword || "");
   const title = String(row?.name || video.series_title || "");
   if (!/^\d+$/.test(id) || !title) return null;
-  const categories = Array.isArray(video.category_list)
+  const rawCats = Array.isArray(video.category_list)
     ? video.category_list.map((c) => c && c.name).filter(Boolean)
     : [];
+  // 官网题材行：形态词 + 前 3 个 category（max_tag_num=3），共 4 项
+  const form = GENRE_FORM[String(video.genre)] || "";
+  const categories = form ? [form, ...rawCats].slice(0, 4) : rawCats.slice(0, 4);
   return {
     id,
     title,
@@ -249,6 +265,84 @@ function webResultCard(row) {
   };
 }
 
+// 诊断信息（供 /api/health 暴露，排查签名会话状态）
+export const searchDiagnostics = { lastSignedError: null, lastSuggestError: null };
+
+// ---------- openhongguo 回退结果的 detail 增强 ----------
+// openhongguo 搜索行只有 id/标题/封面/集数 四个字段，卡片会缺热度/题材/简介/互动。
+// 用 detailCore（SSR 页缓存命中时近乎零成本）补齐；对官网不存在的「死卡」
+// （detail 明确 404/不存在，如旧 id 体系条目）做剔除，避免渲染破卡与 404 详情跳转。
+function formatInteraction(raw, suffix) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const text =
+    n >= 10000
+      ? String(Math.round(n / 1000) / 10).replace(/\.0$/, "") + "万"
+      : String(Math.round(n));
+  return `${text}${suffix}`;
+}
+
+function isDeadCardError(e) {
+  if (!e) return false;
+  const status = Number(e.status || e.response?.status || 0);
+  return status === 404 || /不存在/.test(String(e.message || ""));
+}
+
+async function enrichSearchItems(items, { budgetMs = 6000, concurrency = 5 } = {}) {
+  const targets = items.filter(
+    (it) => !it.heatText && !it.__dead && /^\d{6,25}$/.test(String(it.id))
+  );
+  if (!targets.length) return items;
+  const deadline = Date.now() + budgetMs;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < targets.length && Date.now() < deadline) {
+      const it = targets[cursor++];
+      try {
+        const d = await provider.detailCore(String(it.id), {});
+        if (!it.description && d.description) it.description = String(d.description);
+        if (!it.cover && d.cover) it.cover = String(d.cover);
+        if (!it.badge && d.episodeRightText) it.badge = d.episodeRightText;
+        if (!it.episodeCount && d.episodeCount) it.episodeCount = Number(d.episodeCount) || 0;
+        if (!it.heatText && d.social && d.social.hotScore && d.social.hotScore.text) {
+          it.heatText = String(d.social.hotScore.text);
+        }
+        if (!it.favoriteText && d.social) it.favoriteText = formatInteraction(d.social.favoriteCount, "收藏");
+        if (!it.likeText && d.social) it.likeText = formatInteraction(d.social.likeCount, "点赞");
+        if (!Array.isArray(it.categories) || !it.categories.length) {
+          const cats = String(d.tags || "")
+            .split(/[·/]/)
+            .map((t) => t.trim())
+            .filter(Boolean);
+          if (cats.length) {
+            it.categories = cats.slice(0, 4);
+            if (!it.tags) it.tags = cats.slice(0, 4).join("·");
+          }
+        }
+      } catch (e) {
+        if (isDeadCardError(e)) it.__dead = true;
+        // 超时/网络抖动 → 保留原条目（字段残缺好过整卡消失）
+      }
+    }
+  };
+  const workers = Promise.allSettled(
+    Array.from({ length: Math.min(concurrency, targets.length) }, worker)
+  );
+  await Promise.race([
+    workers,
+    new Promise((resolve) => {
+      const t = setTimeout(resolve, Math.max(0, deadline - Date.now()));
+      if (t.unref) t.unref();
+    }),
+  ]);
+  const kept = items.filter((it) => {
+    const dead = Boolean(it.__dead);
+    delete it.__dead;
+    return !dead;
+  });
+  return kept.length ? kept : items.map((it) => (delete it.__dead, it));
+}
+
 // ---------- 详情页原始 HTML 解析（相关短剧 / 热评 / 社交数据）----------
 // 官网详情页把大部分数据放在内联 `_ROUTER_DATA` 里，但「相关短剧 / 热门短剧」
 // 是由后续的 mergeLoaderData 脚本注入的（data-fn-args 为 HTML 实体编码的 JSON）。
@@ -257,6 +351,24 @@ const DETAIL_PAGE_TTL = 10 * 60 * 1000;
 const DETAIL_PAGE_UA =
   "com.phoenix.read/71332 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)";
 const detailPageCache = new Map();
+// 分集列表结果缓存：openhongguo 签名接口每次现拉 ~1–2s，分集结构短期内稳定，
+// 缓存后 detail / detailEpisodes / 预取共用同一份结果（修「暖缓存仍 2s+」瓶颈）。
+const EPISODE_LIST_TTL = 10 * 60 * 1000;
+const episodeListCache = new Map();
+// 「确无推荐」负缓存：上游 mergeLoaderData 偶发漏注入 vs 该剧本来就没有推荐，
+// 绕过页面缓存重试一次即可区分；重试后仍为空则记住 10min，
+// 避免无推荐剧每次请求都强制二次 SSR 重抓（实测每次白耗 ~1.5s）。
+const NO_RECS_TTL = 10 * 60 * 1000;
+const noRecommendations = new Map();
+// 热评页级缓存（官网 /api/pc/comments，scope=series，匿名可用无需签名）
+const REVIEWS_PAGE_TTL = 5 * 60 * 1000;
+const reviewsPageCache = new Map();
+// 弹幕时间窗短缓存：实时内容不长缓存，仅吸收 seek 来回/重进的重复窗口请求
+const DANMAKU_WINDOW_TTL = 30 * 1000;
+const danmakuWindowCache = new Map();
+// 单集社交计数缓存（播放页 SSR：整剧收藏 + 本集点赞/评论数），10min 与详情同档
+const EPISODE_SOCIAL_TTL = 10 * 60 * 1000;
+const episodeSocialCache = new Map();
 
 function decodeHtmlEntities(value) {
   return String(value)
@@ -356,6 +468,34 @@ function mapSocial(social) {
   };
 }
 
+// 荣誉徽标（官方 detail_page.honors，SSR 内嵌，无需额外请求 /api/detail/honors）
+// 原站按 big_type 上色：achievements=红果沉淀成就(153,195,228 淡蓝)
+const HONOR_COLORS = {
+  achievements: "153, 195, 228",
+  hot: "250, 119, 5",
+  quality: "215, 164, 97",
+};
+function mapHonors(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((h) => {
+      const name = String(h?.name || "").trim();
+      const icon = String(h?.small_img_url || h?.img_url || "").trim();
+      if (!name || !icon) return null;
+      const bigType = String(h?.big_type || "achievements");
+      return {
+        tagId: String(h?.tag_id || ""),
+        name,
+        intro: String(h?.intro || ""),
+        icon,
+        bigType,
+        bigTypeZh: String(h?.big_type_zh || ""),
+        color: HONOR_COLORS[bigType] || HONOR_COLORS.achievements,
+      };
+    })
+    .filter(Boolean);
+}
+
 function mapRelatedRows(list, excludeId) {
   if (!Array.isArray(list)) return [];
   const seen = new Set(excludeId ? [String(excludeId)] : []);
@@ -369,12 +509,13 @@ function mapRelatedRows(list, excludeId) {
   return rows;
 }
 
-async function loadDetailPage(id, { fresh = false, signal = upstreamRequestSignal() } = {}) {
-  const url = `${SITE}/detail?series_id=${id}`;
-  if (!fresh) {
-    const cached = detailPageCache.get(url);
-    if (cached && Date.now() - cached.time < (cached.ttl || DETAIL_PAGE_TTL)) return cached.value;
-  }
+// TTL 过期后的 stale-while-revalidate 窗口：过期但仍可用的页面先即时返回，
+// 后台静默重抓刷新缓存 —— 消除「缓存到期后第一次访问必等 1.5s SSR」的尖峰。
+const DETAIL_PAGE_STALE = 30 * 60 * 1000;
+const detailPageRefreshInflight = new Set();
+
+// 纯抓取+解析+写缓存（不含缓存读取），供正常请求与后台刷新共用
+async function fetchDetailPageOnce(id, url, signal) {
   const resp = await upstreamClient.get(url, {
     headers: { "User-Agent": DETAIL_PAGE_UA, "Accept-Language": "zh-CN,zh;q=0.9" },
     timeout: 20000,
@@ -398,18 +539,146 @@ async function loadDetailPage(id, { fresh = false, signal = upstreamRequestSigna
   // 只缓存解析成功的页面（至少要有 detail_page）。
   // 上游 SSR 偶发漏注入 mergeLoaderData 推荐脚本：此时缩短缓存 TTL，
   // 避免「相关短剧」为空的结果占满正常 TTL（热门首图剧最容易先被访问而中招）。
+  // 但若已确认该剧「本来就没有推荐」（负缓存命中），页面本身是完整的，走正常 TTL。
   if (value.routerData?.loaderData?.detail_page) {
     const hasRecommendations = Boolean(
       value.merged?.detail_page?.recommendations?.recommendationGroups
     );
+    const negativeAt = noRecommendations.get(id);
+    const confirmedNoRecs = Boolean(negativeAt && Date.now() - negativeAt < NO_RECS_TTL);
     detailPageCache.set(url, {
       time: Date.now(),
       value,
-      ttl: hasRecommendations ? DETAIL_PAGE_TTL : 15 * 1000,
+      ttl: hasRecommendations || confirmedNoRecs ? DETAIL_PAGE_TTL : 15 * 1000,
     });
     if (detailPageCache.size > 64) detailPageCache.delete(detailPageCache.keys().next().value);
   }
   return value;
+}
+
+async function loadDetailPage(id, { fresh = false, signal = upstreamRequestSignal() } = {}) {
+  const url = `${SITE}/detail?series_id=${id}`;
+  if (fresh) return fetchDetailPageOnce(id, url, signal);
+  const cached = detailPageCache.get(url);
+  if (cached) {
+    const age = Date.now() - cached.time;
+    const ttl = cached.ttl || DETAIL_PAGE_TTL;
+    if (age < ttl) return cached.value;
+    if (age < ttl + DETAIL_PAGE_STALE) {
+      // stale-while-revalidate：即时返回旧数据，后台刷新（与请求生命周期解耦）
+      if (!detailPageRefreshInflight.has(id)) {
+        detailPageRefreshInflight.add(id);
+        sharedResource(`detail-page-refresh:${id}`, () => fetchDetailPageOnce(id, url))
+          .catch(() => {})
+          .finally(() => detailPageRefreshInflight.delete(id));
+      }
+      return cached.value;
+    }
+  }
+  // 并发去重：core / related-list / episodes 兜底同时冷启动时只抓一次 SSR
+  return sharedResource(`detail-page:${id}`, () => fetchDetailPageOnce(id, url, signal), { signal });
+}
+
+// 分集 vid 形状校验：允许旧式数字 vid 与 v1_ 前缀 token，去重拦截脏数据
+const VID_TOKEN = /^(?:\d{1,30}|[A-Za-z][A-Za-z0-9_-]{5,64})$/;
+function mapEpisodesFromVids(vids, titles) {
+  const episodes = Array.from(vids, (vid, index) => ({
+    id: String(vid),
+    title: titles?.[index] || `第 ${index + 1} 集`,
+    number: index + 1,
+  }));
+  if (
+    episodes.some((e) => !VID_TOKEN.test(e.id)) ||
+    new Set(episodes.map((e) => e.id)).size !== episodes.length
+  )
+    throw new Error("分集数据异常");
+  return episodes;
+}
+
+// 分集加载（detail / detailEpisodes 共用）：openhongguo 优先（旧式数字 vid 可直接
+// 喂给现有解密管线），SSR vid_list 兜底；结果缓存 10min + sharedResource 去重。
+// TTL 过期后同样走 stale-while-revalidate：旧分集列表即时返回，后台刷新。
+const EPISODE_LIST_STALE = 30 * 60 * 1000;
+async function loadEpisodes(id, { fresh = false, signal = upstreamRequestSignal() } = {}) {
+  if (!fresh) {
+    const cached = episodeListCache.get(id);
+    if (cached) {
+      const age = Date.now() - cached.time;
+      if (age < EPISODE_LIST_TTL) return cached.value;
+      if (age < EPISODE_LIST_TTL + EPISODE_LIST_STALE) {
+        sharedResource(`detail-episodes-refresh:${id}`, () => loadEpisodes(id, { fresh: true }))
+          .catch(() => {});
+        return cached.value;
+      }
+    }
+  }
+  return sharedResource(`detail-episodes-load:${id}${fresh ? ':fresh' : ''}`, async () => {
+    if (!fresh) {
+      const hit = episodeListCache.get(id);
+      if (hit && Date.now() - hit.time < EPISODE_LIST_TTL) return hit.value;
+    }
+    let episodes = null;
+    let source = "openhongguo";
+    if (openhongguo) {
+      try {
+        const list = await openhongguo.fetchEpisodeVidList(id);
+        const raw = list?.vid_list;
+        if (Array.isArray(raw) && raw.length) {
+          episodes = mapEpisodesFromVids(raw, list.episode_titles);
+        }
+      } catch (e) {
+        console.warn('[provider] openhongguo 分集失败，回退 SSR vid_list:', e?.code || e?.message);
+      }
+    }
+    if (!episodes) {
+      const page = await loadDetailPage(id, { signal });
+      const series = page.routerData?.loaderData?.detail_page?.seriesDetail;
+      if (!Array.isArray(series?.vid_list) || !series.vid_list.length)
+        throw new Error("剧集不存在或分集暂不可用");
+      episodes = mapEpisodesFromVids(series.vid_list);
+      source = "ssr";
+    }
+    const value = { episodes, episodeCount: episodes.length, source };
+    episodeListCache.set(id, { time: Date.now(), value });
+    if (episodeListCache.size > 64) episodeListCache.delete(episodeListCache.keys().next().value);
+    return value;
+  }, { signal });
+}
+
+// 相关/热门推荐加载（detail / detailRelated 共用）：
+// 为空时绕过页面缓存重试一次（区分上游漏注入）；重试后仍为空 → 写负缓存。
+async function loadRecommendations(id, { fresh = false, signal = upstreamRequestSignal() } = {}) {
+  const map = (page) => {
+    const merged = page.merged?.detail_page || {};
+    const recommendations = merged.recommendations && typeof merged.recommendations === "object"
+      ? merged.recommendations
+      : {};
+    const groups = recommendations.recommendationGroups && typeof recommendations.recommendationGroups === "object"
+      ? recommendations.recommendationGroups
+      : {};
+    // 相关短剧 = 官方 related_list；热门短剧 = hot_list；videoList 为两者并集（缺失时退化用它）
+    const related = mapRelatedRows(groups.related_list, id);
+    const hot = mapRelatedRows(groups.hot_list, id);
+    const fallbackRelated = related.length ? related : mapRelatedRows(recommendations.videoList, id);
+    return {
+      related: fallbackRelated,
+      hot: hot.length ? hot : fallbackRelated.slice(0, 8),
+      has: Boolean(groups.related_list?.length || recommendations.videoList?.length),
+    };
+  };
+  return sharedResource(`detail-recs:${id}${fresh ? ':fresh' : ''}`, async () => {
+    let recs = map(await loadDetailPage(id, { fresh, signal }));
+    const negativeAt = noRecommendations.get(id);
+    const negativeFresh = !fresh && Boolean(negativeAt && Date.now() - negativeAt < NO_RECS_TTL);
+    if (!recs.has && !negativeFresh) {
+      recs = map(await loadDetailPage(id, { fresh: true, signal }));
+      if (!recs.has) {
+        noRecommendations.set(id, Date.now());
+        if (noRecommendations.size > 256) noRecommendations.delete(noRecommendations.keys().next().value);
+      }
+    }
+    return recs;
+  }, { signal });
 }
 
 export const provider = {
@@ -450,10 +719,28 @@ export const provider = {
       }),
     ]);
 
-    // 官网 PC 搜索页同源接口（/api/search/result，无需签名）：
-    // 字段最全（题材分类/热度/总集数/总页数/免费集数），与官网搜索结果页完全一致，作为首选源。
-    // 上游网关偶发 502/503（连续请求搜索+建议时更易触发）：递增退避重试至多 3 次，
-    // 仍失败则走下面的 App 搜索 / SSR 兜底。
+    // —— 首选源：隐藏浏览器签名会话（web-signer）——
+    // 官网搜索结果页同源接口（/api/search/result），字段 / 排序 / 总页数 / 模糊兜底
+    // 与官网完全一致；会话热路径 ~150ms。会话不可用（无浏览器 / 启动退避）时
+    // 快速抛 SIGNER_UNAVAILABLE，走下方回退链。
+    try {
+      const json = await race(webSigner.searchResult(word, page), 10000);
+      const items = (json.searchList || []).map(webResultCard).filter(Boolean);
+      return {
+        items,
+        page,
+        totalPages: Number(json.totalPages) || 0,
+        total: Number(json.totalCount) || 0,
+        hasMore: Boolean(json.hasMore),
+        source: "web-signed",
+      };
+    } catch (signedError) {
+      // 记录后继续回退链
+      searchDiagnostics.lastSignedError = `${signedError.message} @ ${new Date().toISOString()}`;
+    }
+
+    // 官网 Web 接口直连（Node 侧）：历史上曾无需签名可用，现被上游风控（444），
+    // 保留为低成本探测——若上游策略再次放开可立即受益。
     const fetchWebApiOnce = async () => {
       const resp = await upstreamClient.get(
         `${SITE}/api/search/result/?query=${encodeURIComponent(word)}&page=${page}`,
@@ -509,7 +796,22 @@ export const provider = {
       return cards(pageData.searchList.map(api.itemToCard));
     };
 
-    const [webApiRes, appRes, webRes] = await Promise.allSettled([
+    // openhongguo 签名接口（github.com/jackotom/hongguo-drama 替换层）：
+    // 修 /api/search/result 返回 444、旧 App 签名被封。首次约 3s 注册匿名设备，之后 <1s。
+    const fetchOhg = async () => {
+      if (!openhongguo) throw new Error("openhongguo 未启用");
+      const r = await openhongguo.search(word, page);
+      if (!r || !Array.isArray(r.items)) throw new Error("openhongguo 搜索数据不可用");
+      return {
+        items: r.items,
+        hasMore: r.hasMore,
+        totalPages: r.totalPages || 0,
+        total: r.total || 0,
+      };
+    };
+
+    const [ohgRes, webApiRes, appRes, webRes] = await Promise.allSettled([
+      race(fetchOhg(), 8000),
       race(fetchWebApi(), 6000),
       race(fetchApp(), 2000),
       race(fetchWeb(), 2000),
@@ -524,28 +826,56 @@ export const provider = {
       }
     };
 
-    // 首选官网 Web 搜索接口；其结果为空或失败时，依次回退 App 搜索、官网 SSR
-    if (webApiRes.status === "fulfilled") webApiRes.value.items.forEach(addItem);
+    // 回退链优先级：openhongguo 签名接口（稀疏字段，下方 detail 增强补齐）→ 官网 Web 直连 → App → SSR
+    if (ohgRes.status === "fulfilled") ohgRes.value.items.forEach(addItem);
+    if (!items.length && webApiRes.status === "fulfilled") webApiRes.value.items.forEach(addItem);
     if (!items.length && appRes.status === "fulfilled") appRes.value.items.forEach(addItem);
     if (!items.length && webRes.status === "fulfilled") webRes.value.forEach(addItem);
 
     if (!items.length) {
-      // 任一上游源失败（超时/502 等）而其余源返回空：属于瞬态故障而非“真无结果”，
+      // 任一上游源失败（超时/502/444 等）而其余源返回空：属于瞬态故障而非“真无结果”，
       // 必须抛错让前端显示错误态，避免翻页时闪现“没有找到相关内容”空态
       const anyRejected =
+        ohgRes.status === "rejected" ||
         webApiRes.status === "rejected" ||
         appRes.status === "rejected" ||
         webRes.status === "rejected";
       if (anyRejected) {
+        // 优先级：openhongguo 的限流错误（含剩余冷却时间） > 官网 444/超时 > App/SSR 兜底原因
+        const ohgReason = ohgRes.status === "rejected" ? ohgRes.reason : null;
+        const ohgLimited = ohgReason?.code === "ANONYMOUS_LIMITED";
+        const retryAfterMs = (() => {
+          const t = ohgReason?.retryAfter;
+          if (typeof t === "number") return t;
+          if (t instanceof Date) return Math.max(0, t.getTime() - Date.now());
+          return 0;
+        })();
+        if (ohgLimited) {
+          throw Object.assign(new Error("搜索暂时限流，请稍后重试"), {
+            code: "SEARCH_RATE_LIMITED",
+            status: 429,
+            retryAfterMs,
+            cause: ohgReason,
+          });
+        }
         throw (webApiRes.reason?.message !== "搜索请求超时" ? webApiRes.reason : null) ||
-          webApiRes.reason || appRes.reason || webRes.reason ||
+          webApiRes.reason || appRes.reason || webRes.reason || ohgReason ||
           new Error("搜索暂时失败");
       }
     }
 
-    const meta = webApiRes.status === "fulfilled" ? webApiRes.value : null;
+    // 回退源字段增强：detailCore 补齐热度/题材/简介/互动，剔除官网不存在的死卡
+    let finalItems = items;
+    if (finalItems.length && finalItems.some((it) => !it.heatText && !it.description)) {
+      finalItems = await enrichSearchItems(finalItems);
+    }
+
+    const meta =
+      ohgRes.status === "fulfilled" ? ohgRes.value :
+      webApiRes.status === "fulfilled" ? webApiRes.value :
+      null;
     return {
-      items,
+      items: finalItems,
       page,
       totalPages: meta ? meta.totalPages : 0,
       total: meta ? meta.total : 0,
@@ -554,11 +884,61 @@ export const provider = {
         : appRes.status === "fulfilled"
           ? appRes.value.hasMore
           : items.length >= 20,
+      source: "fallback",
     };
   },
   async suggest(keyword) {
     const word = String(keyword || "").trim();
     if (!word) return { items: [] };
+    // 首选官网签名建议（与官网下拉同源）：真实建议词——剧集项带封面/热度/题材，
+    // 另有 common_query/title/category 关键词项；热路径 ~150ms，且不与搜索回退抢 openhongguo 配额。
+    try {
+      const json = await webSigner.suggest(word);
+      const items = (json.suggestionList || [])
+        .map((row) => {
+          const title = String(row?.name || "").trim();
+          if (!title) return null;
+          const video = row?.video_data && typeof row.video_data === "object" ? row.video_data : {};
+          const id = String(video.series_id || (/^\d{6,25}$/.test(String(row.keyword || "")) ? String(row.keyword) : ""));
+          if (!id) return { type: "keyword", id: null, title, cover: "", subtitle: row.word_type === "category" ? "分类" : "", episodeCount: 0 };
+          const cats = Array.isArray(video.category_list)
+            ? video.category_list.map((c) => c && c.name).filter(Boolean).slice(0, 3)
+            : [];
+          const heat = video.hot_score_data && video.hot_score_data.text ? String(video.hot_score_data.text) : "";
+          return {
+            type: "drama",
+            id,
+            title,
+            cover: video.series_cover ? String(video.series_cover) : "",
+            subtitle: [...cats, heat].filter(Boolean).join(" · "),
+            episodeCount: Number(video.episode_cnt) || 0,
+          };
+        })
+        .filter(Boolean);
+      if (items.length) return { items };
+    } catch (e) {
+      searchDiagnostics.lastSuggestError = `${e.message} @ ${new Date().toISOString()}`;
+      // 签名不可用（预热/退避中）→ 走 openhongguo 搜索结果近似（旧逻辑兜底）
+    }
+    if (openhongguo) {
+      try {
+        const r = await openhongguo.search(word, 1);
+        const items = (r?.items || [])
+          .slice(0, 10)
+          .filter((row) => row && row.id && row.title)
+          .map((row) => ({
+            type: "drama",
+            id: String(row.id),
+            title: String(row.title),
+            cover: String(row.cover || ""),
+            subtitle: row.badge || "",
+            episodeCount: Number(String(row.badge || "").replace(/\D/g, "")) || 0,
+          }));
+        if (items.length) return { items };
+      } catch (e) {
+        console.warn("[provider] openhongguo suggest 失败，回退官方端点:", e?.code || e?.message);
+      }
+    }
     const resp = await upstreamClient.get(
       `${SITE}/api/search/suggestion/?query=${encodeURIComponent(word)}`,
       {
@@ -615,64 +995,346 @@ export const provider = {
     }
     const page = await loadDetailPage(id, { fresh: Boolean(bypassPageCache), signal });
     const detailPage = page.routerData?.loaderData?.detail_page || {};
-    const merged = page.merged?.detail_page || {};
     const series = detailPage.seriesDetail;
-    if (!series || !Array.isArray(series.vid_list) || !series.vid_list.length)
-      throw new Error("剧集不存在或分集暂不可用");
-    const episodes = Array.from(series.vid_list, (vid, index) => ({
-      id: String(vid),
-      title: `第 ${index + 1} 集`,
-      number: index + 1,
-    }));
-    if (
-      episodes.some((e) => !/^\d+$/.test(e.id)) ||
-      new Set(episodes.map((e) => e.id)).size !== episodes.length
-    )
-      throw new Error("分集数据异常");
-    const recommendations = merged.recommendations && typeof merged.recommendations === "object"
-      ? merged.recommendations
-      : {};
-    const groups = recommendations.recommendationGroups && typeof recommendations.recommendationGroups === "object"
-      ? recommendations.recommendationGroups
-      : {};
-    // 相关短剧 = 官方 related_list；热门短剧 = hot_list；videoList 为两者并集（缺失时退化用它）
-    const related = mapRelatedRows(groups.related_list, id);
-    const hot = mapRelatedRows(groups.hot_list, id);
-    const fallbackRelated = related.length ? related : mapRelatedRows(recommendations.videoList, id);
+    if (!series) throw new Error("剧集不存在或分集暂不可用");
+    // 分集与推荐并行加载：分集走 10min 结果缓存（openhongguo 优先、SSR 兜底），
+    // 推荐走「负缓存」守护的重试（确无推荐的剧不再每次二次 SSR）。
+    const [epi, recs] = await Promise.all([
+      loadEpisodes(id, { fresh: Boolean(bypassPageCache), signal }),
+      loadRecommendations(id, { fresh: Boolean(bypassPageCache), signal }),
+    ]);
     const episodeInfo = series.series_episode_info && typeof series.series_episode_info === "object"
       ? series.series_episode_info
       : {};
     return {
       ...card(api.itemToCard(series)),
       id,
-      episodes,
+      episodes: epi.episodes,
       social: mapSocial(detailPage.seriesSocialInfo),
-      related: fallbackRelated,
-      hot: hot.length ? hot : fallbackRelated.slice(0, 8),
+      honors: mapHonors(detailPage.honors),
+      related: recs.related,
+      hot: recs.hot,
       celebrities: mapCelebrities(series.celebrities),
       episodeRightText: String(series.episode_right_text || ""),
       payType: Number(series.pay_type) || 0,
-      episodeCount: Number(series.episode_cnt) || episodes.length,
+      episodeCount: Number(series.episode_cnt) || epi.episodes.length,
       accessibleEpisodeCount: Number(series.accessible_episode_cnt) || 0,
       seriesStatus: Number(episodeInfo.series_status) || 0,
       firstTagLink: page.firstTagLink || null,
-      _hasRecommendations: Boolean(groups.related_list?.length || recommendations.videoList?.length),
     };
     };
-    const result = await sharedResource(key, async () => {
-      let data = await loadOnce(Boolean(refreshKey));
-      // 上游 SSR 偶发漏注入推荐脚本：相关短剧为空时绕过缓存重拉一次
-      if (!data._hasRecommendations && !refreshKey) {
-        data = await loadOnce(true);
-      }
-      const { _hasRecommendations, ...payload } = data;
-      return payload;
-    }, { signal });
+    const result = await sharedResource(key, () => loadOnce(Boolean(refreshKey)), { signal });
     if (refreshKey) {
       const clear = () => { if (detailRefreshes.get(id) === refreshKey) detailRefreshes.delete(id); };
       resourcePending.get(key)?.promise.then(clear, clear);
     }
     return result;
+  },
+  // ---------- 详情页分块端点（hero / 分集 / 热评 / 相关推荐各自独立请求） ----------
+  // hero 核心：仅 SSR（页面缓存命中时≈0 上游开销），不等分集签名接口与推荐重试
+  async detailCore(id, { signal = upstreamRequestSignal() } = {}) {
+    if (typeof id !== 'string' || !/^\d{1,30}$/.test(id)) throw Object.assign(new Error('剧集 ID 必须是数字字符串'), { status: 400 });
+    return sharedResource(`detail-core:${id}`, async () => {
+      const page = await loadDetailPage(id, { signal });
+      const detailPage = page.routerData?.loaderData?.detail_page || {};
+      const series = detailPage.seriesDetail;
+      if (!series) throw new Error("剧集不存在或分集暂不可用");
+      const episodeInfo = series.series_episode_info && typeof series.series_episode_info === "object"
+        ? series.series_episode_info
+        : {};
+      return {
+        ...card(api.itemToCard(series)),
+        id,
+        social: mapSocial(detailPage.seriesSocialInfo),
+        honors: mapHonors(detailPage.honors),
+        celebrities: mapCelebrities(series.celebrities),
+        episodeRightText: String(series.episode_right_text || ""),
+        payType: Number(series.pay_type) || 0,
+        episodeCount: Number(series.episode_cnt) || 0,
+        accessibleEpisodeCount: Number(series.accessible_episode_cnt) || 0,
+        seriesStatus: Number(episodeInfo.series_status) || 0,
+        firstTagLink: page.firstTagLink || null,
+      };
+    }, { signal });
+  },
+  // 分集区块：openhongguo 全量分集（SSR 兜底），10min 结果缓存
+  async detailEpisodes(id, { signal = upstreamRequestSignal() } = {}) {
+    if (typeof id !== 'string' || !/^\d{1,30}$/.test(id)) throw Object.assign(new Error('剧集 ID 必须是数字字符串'), { status: 400 });
+    return loadEpisodes(id, { signal });
+  },
+  // 相关短剧区块：SSR mergeLoaderData（负缓存守护，无推荐剧不再每次重抓）
+  async detailRelated(id, { signal = upstreamRequestSignal() } = {}) {
+    if (typeof id !== 'string' || !/^\d{1,30}$/.test(id)) throw Object.assign(new Error('剧集 ID 必须是数字字符串'), { status: 400 });
+    const recs = await loadRecommendations(id, { signal });
+    return { related: recs.related, hot: recs.hot };
+  },
+  // 热评区块：官网 /api/pc/comments（scope=series，group_id=series_id，匿名可用）。
+  // count 上限 30（50 实测 400）；尾部 has_more 可能仍为 true，需同时看 items/next_offset。
+  async seriesReviews(id, offset = 0, count = 30, { fresh = false, signal = upstreamRequestSignal() } = {}) {
+    if (typeof id !== 'string' || !/^\d{1,30}$/.test(id)) throw Object.assign(new Error('剧集 ID 必须是数字字符串'), { status: 400 });
+    const off = Math.max(0, Math.floor(Number(offset) || 0));
+    const cnt = Math.min(30, Math.max(1, Math.floor(Number(count) || 30)));
+    const key = `reviews:${id}:${off}:${cnt}`;
+    if (!fresh) {
+      const cached = reviewsPageCache.get(key);
+      if (cached && Date.now() - cached.time < REVIEWS_PAGE_TTL) return cached.value;
+    }
+    // 上游热评流每次请求都会重排（同 offset 两次结果不同，已实测），
+    // 补扫轮必须绕过页缓存取新鲜样本，才能把上一轮漏掉的条目补进来。
+    return sharedResource(`${key}${fresh ? ':fresh' : ''}`, async () => {
+      if (!fresh) {
+        const hit = reviewsPageCache.get(key);
+        if (hit && Date.now() - hit.time < REVIEWS_PAGE_TTL) return hit.value;
+      }
+      const resp = await upstreamClient.get(`${SITE}/api/pc/comments`, {
+        params: { series_id: id, group_id: id, scope: "series", offset: String(off), count: String(cnt) },
+        headers: {
+          "User-Agent": SEARCH_WEB_UA,
+          Accept: "application/json",
+          Referer: `${SITE}/detail?series_id=${id}`,
+        },
+        timeout: 10000,
+        responseType: "json",
+        ...(signal ? { signal } : {}),
+      });
+      const body = resp?.data;
+      if (!body?.isSuccess || !body?.data) throw new Error("热评数据不可用");
+      const data = body.data;
+      const items = (Array.isArray(data.items) ? data.items : []).map((row, index) => ({
+        id: String(row?.id || `${row?.create_time || 0}:${index}`),
+        createdAt: Number(row?.create_time) || 0,
+        diggCount: String(row?.digg_count ?? "0"),
+        replyCount: Number(row?.reply_count) || 0,
+        rating: Number(row?.rating) || 0,
+        userName: String(row?.user_name || ""),
+        userAvatar: String(row?.user_avatar || ""),
+        content: String(row?.content || ""),
+      }));
+      const total = Number(data.total_count) || items.length;
+      const nextOffset = Number(data.next_offset) || off + items.length;
+      const value = {
+        total,
+        items,
+        nextOffset,
+        hasMore: Boolean(data.has_more) && items.length > 0 && nextOffset < total,
+      };
+      // 空页不缓存：上游偶发空响应若被缓存 5min，会"投毒"后续补扫轮
+      if (items.length > 0) {
+        reviewsPageCache.set(key, { time: Date.now(), value });
+        if (reviewsPageCache.size > 512) reviewsPageCache.delete(reviewsPageCache.keys().next().value);
+      }
+      return value;
+    }, { signal });
+  },
+  // ===== 播放页互动/弹幕区块（官网公开 API，匿名可用，均已实测） =====
+  // 弹幕：/api/pc/danmaku 按时间窗分页（start_time/end_time 秒，cursor 续拉）。
+  // 实时性内容不做长缓存；30s 短缓存只为吸收同一窗口的重复请求（seek 来回/重进）。
+  async episodeDanmaku(seriesId, vid, { start = 0, end = 60, duration = 0, cursor = '' } = {}, { signal = upstreamRequestSignal() } = {}) {
+    if (!/^\d{1,30}$/.test(String(seriesId)) || !/^\d{1,30}$/.test(String(vid))) {
+      throw Object.assign(new Error('剧集/分集 ID 必须是数字字符串'), { status: 400 });
+    }
+    const s = Math.max(0, Math.floor(Number(start) || 0));
+    const e = Math.max(s + 1, Math.floor(Number(end) || s + 60));
+    // 上游要求 video_duration >= end_time（实测 0/小于 end 均返回 invalid_request）。
+    // 视频未就绪时前端传 0，这里兜底为不小于窗口末尾，保证首窗弹幕可拉取。
+    const d = Math.max(e, Math.floor(Number(duration) || 0));
+    const key = `danmaku:${seriesId}:${vid}:${s}:${e}:${cursor}`;
+    const hit = danmakuWindowCache.get(key);
+    if (hit && Date.now() - hit.time < DANMAKU_WINDOW_TTL) return hit.value;
+    return sharedResource(key, async () => {
+      const params = {
+        series_id: String(seriesId),
+        item_id: String(vid),
+        start_time: String(s),
+        end_time: String(e),
+        video_duration: String(d),
+        count: '50',
+        offset: '0',
+      };
+      if (cursor) params.cursor = String(cursor);
+      const resp = await upstreamClient.get(`${SITE}/api/pc/danmaku`, {
+        params,
+        headers: {
+          'User-Agent': SEARCH_WEB_UA,
+          Accept: 'application/json',
+          Referer: `${SITE}/player/${seriesId}/${vid}`,
+        },
+        timeout: 10000,
+        responseType: 'json',
+        ...(signal ? { signal } : {}),
+      });
+      const body = resp?.data;
+      if (!body?.isSuccess || !body?.data || !Array.isArray(body.data.items)) {
+        throw new Error('弹幕数据不可用');
+      }
+      const data = body.data;
+      const value = {
+        items: data.items.map((row) => ({
+          id: String(row?.id || ''),
+          content: String(row?.content || ''),
+          offsetMs: Number(row?.offset_time_ms) || (Number(row?.offset_time) || 0) * 1000,
+        })),
+        hasMore: Boolean(data.has_more),
+        nextCursor: String(data.next_cursor || ''),
+        nextQueryTimeMs: Number(data.next_query_time_ms) || e * 1000,
+      };
+      danmakuWindowCache.set(key, { time: Date.now(), value });
+      if (danmakuWindowCache.size > 256) danmakuWindowCache.delete(danmakuWindowCache.keys().next().value);
+      return value;
+    }, { signal });
+  },
+  // 本集评论：/api/pc/comments scope=episode group_id=vid（与整剧热评同一接口族，
+  // 复用 reviewsPageCache 的 5min 页缓存与字段映射；count 上限 30 同整剧）。
+  async episodeComments(seriesId, vid, offset = 0, count = 20, { signal = upstreamRequestSignal() } = {}) {
+    if (!/^\d{1,30}$/.test(String(seriesId)) || !/^\d{1,30}$/.test(String(vid))) {
+      throw Object.assign(new Error('剧集/分集 ID 必须是数字字符串'), { status: 400 });
+    }
+    const off = Math.max(0, Math.floor(Number(offset) || 0));
+    const cnt = Math.min(30, Math.max(1, Math.floor(Number(count) || 20)));
+    const key = `epreviews:${vid}:${off}:${cnt}`;
+    const cached = reviewsPageCache.get(key);
+    if (cached && Date.now() - cached.time < REVIEWS_PAGE_TTL) return cached.value;
+    return sharedResource(key, async () => {
+      const hit = reviewsPageCache.get(key);
+      if (hit && Date.now() - hit.time < REVIEWS_PAGE_TTL) return hit.value;
+      const resp = await upstreamClient.get(`${SITE}/api/pc/comments`, {
+        params: { series_id: String(seriesId), group_id: String(vid), scope: 'episode', offset: String(off), count: String(cnt) },
+        headers: {
+          'User-Agent': SEARCH_WEB_UA,
+          Accept: 'application/json',
+          Referer: `${SITE}/player/${seriesId}/${vid}`,
+        },
+        timeout: 10000,
+        responseType: 'json',
+        ...(signal ? { signal } : {}),
+      });
+      const body = resp?.data;
+      if (!body?.isSuccess || !body?.data) throw new Error('本集评论数据不可用');
+      const data = body.data;
+      const items = (Array.isArray(data.items) ? data.items : []).map((row, index) => ({
+        id: String(row?.id || `${row?.create_time || 0}:${index}`),
+        createdAt: Number(row?.create_time) || 0,
+        diggCount: String(row?.digg_count ?? '0'),
+        replyCount: Number(row?.reply_count) || 0,
+        rating: Number(row?.rating) || 0,
+        userName: String(row?.user_name || ''),
+        userAvatar: String(row?.user_avatar || ''),
+        content: String(row?.content || ''),
+      }));
+      const total = Number(data.total_count) || items.length;
+      const nextOffset = Number(data.next_offset) || off + items.length;
+      const value = {
+        total,
+        items,
+        nextOffset,
+        hasMore: Boolean(data.has_more) && items.length > 0 && nextOffset < total,
+      };
+      if (items.length > 0) {
+        reviewsPageCache.set(key, { time: Date.now(), value });
+        if (reviewsPageCache.size > 512) reviewsPageCache.delete(reviewsPageCache.keys().next().value);
+      }
+      return value;
+    }, { signal });
+  },
+  // 评论回复分页：/api/pc/comment-replies（官网同族接口，scope=episode + comment_id，
+  // 匿名可用、无需 msToken/a_bogus —— 已用 Web UA + player Referer 实测 200）。
+  // 字段与主评论一致（无 rating），复用 reviewsPageCache 结构做 5min 页缓存。
+  async commentReplies(seriesId, vid, commentId, offset = 0, count = 20, { signal = upstreamRequestSignal() } = {}) {
+    if (!/^\d{1,30}$/.test(String(commentId))) {
+      throw Object.assign(new Error('评论 ID 必须是数字字符串'), { status: 400 });
+    }
+    const off = Math.max(0, Math.floor(Number(offset) || 0));
+    const cnt = Math.min(30, Math.max(1, Math.floor(Number(count) || 20)));
+    const key = `epreplies:${commentId}:${off}:${cnt}`;
+    const cached = reviewsPageCache.get(key);
+    if (cached && Date.now() - cached.time < REVIEWS_PAGE_TTL) return cached.value;
+    return sharedResource(key, async () => {
+      const hit = reviewsPageCache.get(key);
+      if (hit && Date.now() - hit.time < REVIEWS_PAGE_TTL) return hit.value;
+      const resp = await upstreamClient.get(`${SITE}/api/pc/comment-replies`, {
+        params: {
+          comment_id: String(commentId),
+          scope: 'episode',
+          offset: String(off),
+          count: String(cnt),
+        },
+        headers: {
+          'User-Agent': SEARCH_WEB_UA,
+          Accept: 'application/json',
+          Referer: `${SITE}/player/${seriesId}/${vid}`,
+        },
+        timeout: 10000,
+        responseType: 'json',
+        ...(signal ? { signal } : {}),
+      });
+      const body = resp?.data;
+      if (!body?.isSuccess || !body?.data) throw new Error('评论回复数据不可用');
+      const data = body.data;
+      const items = (Array.isArray(data.items) ? data.items : []).map((row, index) => ({
+        id: String(row?.id || `${row?.create_time || 0}:${index}`),
+        createdAt: Number(row?.create_time) || 0,
+        diggCount: String(row?.digg_count ?? '0'),
+        replyCount: Number(row?.reply_count) || 0,
+        userName: String(row?.user_name || ''),
+        userAvatar: String(row?.user_avatar || ''),
+        content: String(row?.content || ''),
+      }));
+      const total = Number(data.total_count) || items.length;
+      const nextOffset = Number(data.next_offset) || off + items.length;
+      const value = {
+        total,
+        items,
+        nextOffset,
+        hasMore: Boolean(data.has_more) && items.length > 0 && nextOffset < total,
+      };
+      if (items.length > 0) {
+        reviewsPageCache.set(key, { time: Date.now(), value });
+        if (reviewsPageCache.size > 512) reviewsPageCache.delete(reviewsPageCache.keys().next().value);
+      }
+      return value;
+    }, { signal });
+  },
+  // 单集社交计数：播放页 SSR 内嵌 seriesSocialInfo（整剧收藏/评分）与
+  // episodeSocialInfo（本集点赞/评论数）。loader 键名随路由形态变化
+  // （player_(series_id)/page 或 player_(series_id)/(vid)/page），按键前缀扫描取值。
+  async episodeSocial(seriesId, vid, { signal = upstreamRequestSignal() } = {}) {
+    if (!/^\d{1,30}$/.test(String(seriesId))) throw Object.assign(new Error('剧集 ID 必须是数字字符串'), { status: 400 });
+    const v = /^\d{1,30}$/.test(String(vid || '')) ? String(vid) : '';
+    const key = `epsocial:${seriesId}:${v}`;
+    const hit = episodeSocialCache.get(key);
+    if (hit && Date.now() - hit.time < EPISODE_SOCIAL_TTL) return hit.value;
+    return sharedResource(key, async () => {
+      const url = `${SITE}/player/${seriesId}${v ? `/${v}` : ''}`;
+      // 直接抓播放页 SSR（Web UA，与匿名实测一致），不走引擎 routerData（其 UA 为 App 端）
+      const resp = await upstreamClient.get(url, {
+        headers: { 'User-Agent': SEARCH_WEB_UA, 'Accept-Language': 'zh-CN,zh;q=0.9', Referer: `${SITE}/` },
+        timeout: 20000,
+        responseType: 'text',
+        ...(signal ? { signal } : {}),
+      });
+      if (resp.status !== 200) throw new Error(`HTTP ${resp.status}: ${url}`);
+      const html = typeof resp.data === 'string' ? resp.data : String(resp.data);
+      const router = extractAssignedJson(html) || {};
+      const loader = router?.loaderData || {};
+      let seriesSocial = null;
+      let episodeSocial = null;
+      for (const [k, page] of Object.entries(loader)) {
+        if (!k.startsWith('player_') || !page || typeof page !== 'object') continue;
+        if (!seriesSocial && page.seriesSocialInfo) seriesSocial = page.seriesSocialInfo;
+        if (!episodeSocial && page.episodeSocialInfo) episodeSocial = page.episodeSocialInfo;
+      }
+      if (!seriesSocial && !episodeSocial) throw new Error('播放页社交数据不可用');
+      const value = {
+        favoriteCount: String(seriesSocial?.series_favorite_count ?? '0'),
+        rating: Number(seriesSocial?.rating) || 0,
+        ratingCount: String(seriesSocial?.rating_count ?? '0'),
+        likeCount: String(episodeSocial?.episode_like_count ?? '0'),
+        reviewCount: String(episodeSocial?.reviews?.total_count ?? '0'),
+      };
+      episodeSocialCache.set(key, { time: Date.now(), value });
+      if (episodeSocialCache.size > 256) episodeSocialCache.delete(episodeSocialCache.keys().next().value);
+      return value;
+    }, { signal });
   },
   async character(id, { signal = upstreamRequestSignal() } = {}) {
     if (typeof id !== 'string' || !/^\d{1,30}$/.test(id)) throw Object.assign(new Error('演员 ID 必须是数字字符串'), { status: 400 });
@@ -721,10 +1383,17 @@ export const provider = {
       api.streamCache.delete(`${id}|auto`);
       api.videoInfoCache.delete(id);
     }
-    const stream = await api.resolveStream(id, "auto");
+    // 优先 openhongguo 取流（修复 App video_model 签名被封），解密仍走原引擎纯 JS CENC 管线
+    let stream = null, using = null;
+    if (openhongguo) {
+      try { stream = await openhongguo.resolveStream(id, "auto"); using = "openhongguo"; }
+      catch (e) { console.warn('[provider] openhongguo 取流失败，回退原引擎:', e?.code || e?.message); }
+    }
+    if (!stream) { stream = await api.resolveStream(id, "auto"); using = "legacy"; }
     const prepared = await api.prepareHeader(stream);
     return {
       total: prepared.total,
+      source: using,
       chunk: async (start, end) =>
         api.decryptPartial(
           (await api.remoteRange(stream, start, end)).data,

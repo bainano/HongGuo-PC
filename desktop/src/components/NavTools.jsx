@@ -21,7 +21,7 @@ export default function NavTools({
           aria-label="后退"
         >
           <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
       </Tip>
@@ -34,7 +34,7 @@ export default function NavTools({
           aria-label="前进"
         >
           <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
       </Tip>
@@ -49,7 +49,7 @@ export default function NavTools({
             <path
               d="M13.6 8A5.6 5.6 0 1 1 8 2.4c1.5 0 2.9.6 3.9 1.6M13.5 2.2v2.8h-2.8"
               stroke="currentColor"
-              strokeWidth="1.6"
+              strokeWidth="1"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -68,7 +68,7 @@ export default function NavTools({
               <path
                 d="M6.5 9.5 9.5 6.5M7 4.2l.6-.6a2.8 2.8 0 0 1 3.96 3.96l-.6.6M9 11.8l-.6.6A2.8 2.8 0 0 1 4.44 8.44l.6-.6"
                 stroke="currentColor"
-                strokeWidth="1.5"
+                strokeWidth="0.95"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />

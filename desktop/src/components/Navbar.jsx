@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import logoTitle from '../assets/logo-title.svg';
+import logoTitleDark from '../assets/logo-title-dark.svg';
 import { fetchSuggestions } from '../api.js';
 import Tip from './Tooltip.jsx';
 import { macTitleBarDoubleClick } from '../platform.js';
+import { getAuthState, onAuthChange, openLoginModal, setAuthState, broadcastAuthChanged } from '../auth.js';
+import { logoutAuth } from '../authApi.js';
 
 // 顶部导航：品牌 + 导航工具（后退/前进/刷新）+ 首页/分类/榜单（含下拉）+ 搜索框
 // activeNav: 'home' | 'category' | 'rank' —— 当前高亮的导航项
@@ -56,6 +59,121 @@ function SuggestHighlight({ text, keyword }) {
   );
 }
 
+// ===== 个人信息入口（搜索框右侧）=====
+// 未登录：官方同款两段文字按钮「登录」「设置」（16px/500，1.9 秒白 0.9）。
+//   「登录」唤起登录弹窗；「设置」打开独立设置窗口（账号管理在此处，含清除抖音登录态）。
+// 已登录：头像 + 昵称 + 展开箭头，点击展开账号面板（设置 / 退出登录）。
+function UserEntry({ onNavigate }) {
+  const [auth, setAuth] = useState(getAuthState());
+  const [menuOpen, setMenuOpen] = useState(false);
+  // 头像 URL 可能过期（官方下发的是带签名的临时地址）：加载失败就退回首字占位，不留破图
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const rootRef = useRef(null);
+
+  useEffect(() => onAuthChange(setAuth), []);
+  useEffect(() => setAvatarFailed(false), [auth.user && auth.user.avatar]);
+  // 失焦/点击空白：收起账号面板
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onDown = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
+
+  // 登出：清后端会话 + 复位前端登录态 + 通知其它窗口同步
+  const onLogout = async () => {
+    setMenuOpen(false);
+    try {
+      await logoutAuth();
+    } catch (_) {}
+    setAuthState({ loggedIn: false, user: null, channel: '', mobile: '' });
+    broadcastAuthChanged();
+  };
+
+  // 设置窗口：无 Electron 桥（网页版）时不出入口
+  const canSettings = Boolean(window.hgWin && window.hgWin.openSettings);
+  const openSettings = () => {
+    setMenuOpen(false);
+    if (canSettings) window.hgWin.openSettings();
+  };
+
+  const goMine = (tab) => {
+    setMenuOpen(false);
+    if (onNavigate) onNavigate('mine', tab);
+  };
+
+  if (!auth.loggedIn) {
+    return (
+      <div className="pc-user" ref={rootRef}>
+        <button type="button" className="pc-user-login" onClick={() => openLoginModal()}>
+          登录
+        </button>
+        {canSettings && (
+          <button type="button" className="pc-user-login" onClick={openSettings}>
+            设置
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const user = auth.user || {};
+  const name = user.nickname || '红果用户';
+  const showAvatar = Boolean(user.avatar) && !avatarFailed;
+  return (
+    <div className="pc-user pc-user-logged" ref={rootRef}>
+      <button
+        type="button"
+        className="pc-user-profile"
+        aria-haspopup="true"
+        aria-expanded={menuOpen}
+        onClick={() => setMenuOpen((v) => !v)}
+      >
+        {showAvatar ? (
+          <img
+            className="pc-user-avatar"
+            src={user.avatar}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setAvatarFailed(true)}
+          />
+        ) : (
+          <span className="pc-user-avatar pc-user-avatar-text">{name.slice(0, 1)}</span>
+        )}
+        <span className="pc-user-name">{name}</span>
+        <svg className="pc-user-caret" width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+          <path d="M2 4 5 7 8 4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {menuOpen && (
+        <div className="pc-user-menu" role="menu">
+          <div className="pc-user-menu-id">已登录{user.id ? ` · ${user.id}` : ''}</div>
+          <button type="button" className="pc-user-menu-item" role="menuitem" onClick={() => goMine('favorites')}>
+            我的收藏
+          </button>
+          <button type="button" className="pc-user-menu-item" role="menuitem" onClick={() => goMine('likes')}>
+            我的点赞
+          </button>
+          <button type="button" className="pc-user-menu-item" role="menuitem" onClick={() => goMine('history')}>
+            观看历史
+          </button>
+          <div className="pc-user-menu-sep" />
+          {canSettings && (
+            <button type="button" className="pc-user-menu-item" role="menuitem" onClick={openSettings}>
+              设置
+            </button>
+          )}
+          <button type="button" className="pc-user-menu-item" role="menuitem" onClick={onLogout}>
+            退出登录
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Navbar({
   activeNav = 'home',
   onNavigate,
@@ -97,6 +215,11 @@ export default function Navbar({
   const debounceRef = useRef(null);
   const seqRef = useRef(0);
   const lastKeywordRef = useRef(keyword);
+  // —— 建议框稳定性（修「时有时无」的系统性问题）——
+  const composingRef = useRef(false); // 中文输入法合成中：拼音不进请求
+  const focusedRef = useRef(false); // 输入框焦点：失焦期间返回的结果不自动弹出
+  const shownWordRef = useRef(''); // 当前建议列表对应的词
+  const suggestCacheRef = useRef(new Map()); // 词 → 建议项（会话级，重聚焦/回删秒开）
 
   useEffect(() => {
     if (keyword !== lastKeywordRef.current) {
@@ -111,37 +234,63 @@ export default function Navbar({
     if (debounceRef.current) clearTimeout(debounceRef.current);
   }, []);
 
+  // 彻底关闭（提交/选中/清空）：作废在途请求并清空列表
   const closeSuggestions = () => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    seqRef.current += 1; // 作废在途请求
+    seqRef.current += 1;
+    shownWordRef.current = '';
     setSuggestOpen(false);
     setSuggestions([]);
     setActiveIndex(-1);
   };
 
+  const applySuggestions = (word, items) => {
+    shownWordRef.current = word;
+    setSuggestions(items);
+    setActiveIndex(-1);
+    // 仅当输入框仍聚焦时弹出（失焦期间到达的结果只更新列表，不抢弹）
+    setSuggestOpen(focusedRef.current && Boolean(word.trim()) && items.length > 0);
+  };
+
   const loadSuggestions = async (q) => {
+    const cached = suggestCacheRef.current.get(q);
+    if (cached) {
+      applySuggestions(q, cached);
+      return;
+    }
     const seq = (seqRef.current += 1);
     try {
       const items = await fetchSuggestions(q);
       if (seq !== seqRef.current) return;
-      setSuggestions(Array.isArray(items) ? items : []);
-      setActiveIndex(-1);
-      setSuggestOpen(true);
+      const list = Array.isArray(items) ? items : [];
+      if (suggestCacheRef.current.size > 24) {
+        suggestCacheRef.current.delete(suggestCacheRef.current.keys().next().value);
+      }
+      suggestCacheRef.current.set(q, list);
+      applySuggestions(q, list);
     } catch (_) {
+      // 请求失败：保留当前已显示的建议（避免「打完字反而没了」），
+      // 下次同词请求会再次尝试；不撤销 seq，让更新的请求自然覆盖
       if (seq !== seqRef.current) return;
-      setSuggestions([]);
     }
   };
 
-  const onInputChange = (e) => {
-    const v = e.target.value;
-    setInputValue(v);
+  const scheduleSuggest = (v) => {
     if (!v.trim()) {
       closeSuggestions();
       return;
     }
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => loadSuggestions(v.trim()), SUGGEST_DEBOUNCE_MS);
+  };
+
+  const onInputChange = (e) => {
+    const v = e.target.value;
+    setInputValue(v);
+    // 拼音未上屏：不发请求（此前会把 "tieshenggaoshou" 之类中间态当词查，
+    // 慢查询回来后覆盖/清空正确的中文结果）
+    if (composingRef.current) return;
+    scheduleSuggest(v);
   };
 
   const submitSearch = (kw) => {
@@ -195,7 +344,10 @@ export default function Navbar({
             go('home', e);
           }}
         >
-          <img className="pc-icon-link" src={logoTitle} alt="红果短剧logo" />
+          {/* 品牌 logo 有两份矢量字样：深色界面用白字，浅色界面用近黑字（图标部分相同）。
+              两份都渲染，靠 html[data-theme] 切换显隐，避免运行时替换图片造成闪动。 */}
+          <img className="pc-icon-link pc-logo-on-dark" src={logoTitle} alt="红果短剧logo" />
+          <img className="pc-icon-link pc-logo-on-light" src={logoTitleDark} alt="红果短剧logo" />
         </a>
       </Tip>
       {navTools}
@@ -251,6 +403,14 @@ export default function Navbar({
             ))}
           </nav>
         </div>
+        {/* 导航项「推荐」：打开独立推荐窗口（与播放窗口同一套外壳），与普通导航项同款 */}
+        <button
+          type="button"
+          className={'pc-link' + (isActive('recommend') ? ' pc-link-active' : '')}
+          onClick={(e) => go('recommend', e)}
+        >
+          推荐
+        </button>
       </div>
       {/* 搜索框：header 直接子元素（与 links 同级），margin-left:auto 推至右端 */}
       <div className="pc-actions">
@@ -273,8 +433,28 @@ export default function Navbar({
               value={inputValue}
               onChange={onInputChange}
               onKeyDown={onInputKeyDown}
+              onFocus={() => {
+                focusedRef.current = true;
+                const v = inputValue.trim();
+                if (!v) return;
+                // 重聚焦：同词直接重开（缓存秒开），不同词重新拉取
+                if (shownWordRef.current === v && suggestions.length) {
+                  setSuggestOpen(true);
+                } else {
+                  loadSuggestions(v);
+                }
+              }}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={(e) => {
+                composingRef.current = false;
+                // 上屏的完整词在此统一发起（合成期间 onChange 也被调用，但已跳过）
+                scheduleSuggest(e.target.value || '');
+              }}
               onBlur={() => {
                 // 延迟关闭，给建议项 click 留出时间（项上 onMouseDown 已阻止失焦）
+                focusedRef.current = false;
                 setTimeout(() => setSuggestOpen(false), 150);
               }}
               aria-expanded={showSuggestions}
@@ -295,7 +475,7 @@ export default function Navbar({
                 aria-hidden="true"
               >
                 <path
-                  fill="#fff"
+                  fill="currentColor"
                   fillOpacity="0.4"
                   d="M6.363 0a6.364 6.364 0 0 1 4.629 10.727l2.822 2.822a.638.638 0 0 1-.901.901l-2.886-2.885A6.363 6.363 0 1 1 6.363 0m0 1.273a5.091 5.091 0 1 0 0 10.182 5.091 5.091 0 0 0 0-10.182"
                 />
@@ -345,6 +525,8 @@ export default function Navbar({
             </ul>
           )}
         </div>
+        {/* 个人信息入口：搜索框右侧（官方同位置） */}
+        <UserEntry onNavigate={onNavigate} />
       </div>
     </header>
   );

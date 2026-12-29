@@ -2,6 +2,9 @@
 
 > 好看的短剧尽在红果短剧
 
+<!-- 预览版/测试版保留下一行注释（workflow 据此勾选 Pre-release），正式版删除 -->
+<!-- prerelease -->
+
 一句话定位：本次是什么版本、提供哪些平台的安装包。
 
 ## 系统支持范围
@@ -24,8 +27,8 @@
 | `HongGuo-PC-Setup-<版本>-win-arm64.exe` | Windows 10/11 ARM64 安装器 |
 | `HongGuo-PC-<版本>-win-x64.zip` | Windows 10/11 64 位免安装便携版 |
 | `HongGuo-PC-<版本>-win-arm64.zip` | Windows 10/11 ARM64 免安装便携版 |
-| `HongGuo-PC-<版本>-x64.dmg` | macOS Intel |
-| `HongGuo-PC-<版本>-arm64.dmg` | macOS Apple Silicon |
+| `HongGuo-PC-<版本>-mac-x64.dmg` | macOS Intel |
+| `HongGuo-PC-<版本>-mac-arm64.dmg` | macOS Apple Silicon |
 
 > 文件名使用 ASCII：GitHub Release 的上传接口会剥离资产名中的非 ASCII 字符。
 > 安装包内部与安装界面显示的产品名仍是「红果短剧」。

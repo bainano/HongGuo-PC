@@ -32,6 +32,7 @@ module.exports = defineConfig({
     'package.json',
     'main.js',
     'preload.js',
+    'settings-store.js',
     'icon.ico',
     'index.html',
     'dist/**'

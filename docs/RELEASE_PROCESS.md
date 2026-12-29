@@ -99,13 +99,14 @@ req.add_header('Authorization', 'Bearer ' + TOKEN)
 | 3 | `HongGuo-PC-Setup-<版本>-win-arm64.exe` | build-windows | Windows 10/11 ARM64 安装器 |
 | 4 | `HongGuo-PC-<版本>-win-x64.zip` | build-windows | Windows 64 位免安装便携版 |
 | 5 | `HongGuo-PC-<版本>-win-arm64.zip` | build-windows | Windows ARM64 免安装便携版 |
-| 6 | `HongGuo-PC-<版本>-x64.dmg` | build-macos | macOS Intel |
-| 7 | `HongGuo-PC-<版本>-arm64.dmg` | build-macos | macOS Apple Silicon |
+| 6 | `HongGuo-PC-<版本>-mac-x64.dmg` | build-macos | macOS Intel |
+| 7 | `HongGuo-PC-<版本>-mac-arm64.dmg` | build-macos | macOS Apple Silicon |
 
 规则：
 
 - **资产名一律 ASCII**。GitHub Release 上传接口会剥离非 ASCII 字符（中文名 `红果短剧-Setup-1.0.0.exe` 传上去会变成 `-Setup-1.0.0.exe`）。应用内与安装界面显示的产品名仍是「红果短剧」。
 - 构建产物原名是中文，由 release job 的 “Normalize asset names” 步骤统一重命名为上表规范名，并逐个校验，数量不等于 7 就直接失败。
+- **平台前缀统一**：Windows 资产带 `-win-`，macOS 资产带 `-mac-`（`-mac-x64.dmg` / `-mac-arm64.dmg`）。早期版本 dmg 少了 `mac`，下载列表里光看文件名分不出平台，自 v2.0.1 起改正，勿再回退。
 - **不提供 32 位（x86）Windows 包**：Electron 44 起上游不再发布 win32-ia32 运行时，本项目 Electron 45 无法产出；Windows 7/8 同样不支持。
 
 ---
@@ -183,7 +184,7 @@ req.add_header('Authorization', 'Bearer ' + TOKEN)
   ```
 - **输出**：资产清单
 - **判据**：
-  - 7 个资产名与第 3 节表格**逐字一致**（含大小写与 `-win-x64` / `-win-arm64` 后缀）
+  - 7 个资产名与第 3 节表格**逐字一致**（含大小写与 `-win-x64` / `-win-arm64` / `-mac-x64` / `-mac-arm64` 后缀）
   - 全部 `state = uploaded`，体积合理（exe 100MB 级、zip 145MB 级、dmg 120MB 级）
   - 抽查二进制：Windows 解包目录的 `红果短剧.exe` 用 PE 头 `machine` 校验（x64 = `0x8664`，arm64 = `0xaa64`）；dmg 尾部 512 字节含 UDIF 标识 `koly`
 
@@ -214,6 +215,11 @@ req.add_header('Authorization', 'Bearer ' + TOKEN)
 不带 `v` 的 `1.0.1.md` 也能被识别）。该文件**就是** Release 正文，每次发版新增一份，不要覆盖旧版本文件。
 
 目录约定见 `docs/releases/README.md`，模板文件为 `docs/releases/TEMPLATE.md`；模板内容：
+
+> **预览版 / 正式版**：Release 标题与是否预发布都由这份正文推导，不再写死在 workflow 里。
+> - 标题 = 正文第一行一级标题。预览版写成 `# 红果短剧 vX.Y.Z 预览版`，正式版写成 `# 红果短剧 vX.Y.Z`。
+> - 预发布标记 = 正文中是否出现 `<!-- prerelease -->` 注释。预览版/测试版在标题下加这一行（GitHub 上不可见），
+>   workflow 会据此把 Release 勾成 Pre-release；正式版**不要**加，否则会一直挂着「Pre-release」。
 
 ```markdown
 # 红果短剧 vX.Y.Z

@@ -1,0 +1,309 @@
+/* 账号中心（我的收藏 / 我的点赞 / 观看历史） */
+.mine-page {
+  min-height: calc(100vh - 58px);
+  padding: 96px 48px 48px;
+  box-sizing: border-box;
+  background: var(--hg-bg);
+  color: rgba(var(--hg-ink), 0.92);
+  font-family: 'PingFang SC', sans-serif;
+}
+
+/* 吸顶头部容器（头像 / 红果号 / 收藏点赞 + 页签）：
+   - position: sticky 从窗口顶端（0）开始吸附，自身用 padding-top 吃掉 64px 导航高度，
+     头部底色因此一路铺到窗口顶端，卡片越过吸附边就直接被头部底遮挡，
+     不另加固定遮挡层（固定层会盖住内容、也让滚动表现和导航淡入对不上）
+   - 不透明页面底色把从下面滚过的卡片挡住
+   - 底边 28px 渐隐当作遮罩，卡片滑进去时自然淡出，看得出「上面还有内容」
+   - 宽度只跟内容列一致（1180 居中），不铺满窗口 */
+.mine-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  max-width: 1180px;
+  /* 头部上边距 = 导航栏高度（64px），用负 margin 抵消，头像/页签的位置和原来一样；
+     下边 12px 收进头部底色、12px 留在外面，与第一排封面保持 24px 的总间距。 */
+  margin: -64px auto 12px;
+  padding: 64px 0 12px;
+  background: var(--hg-bg);
+}
+/* 遮罩：页面底色由上到下淡出 */
+.mine-top::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -28px;
+  height: 28px;
+  background: var(--hg-bg);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, transparent 100%);
+  pointer-events: none;
+}
+/* 头部下沿不做投影：滚动时卡片只在这里被页面底色淡出（见上面的 ::before），
+   不加任何明暗阴影，避免浅色模式下出现一条灰影 */
+
+.mine-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  max-width: 1180px;
+  margin: 0 auto 18px;
+}
+
+.mine-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(var(--hg-ink), 0.12);
+  font-size: 20px;
+  color: rgba(var(--hg-ink), 0.8);
+  flex-shrink: 0;
+}
+.mine-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mine-ident { flex: 1; min-width: 0; }
+.mine-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: rgba(var(--hg-ink), 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 红果号一行：标签 + 号码 + 复制按钮 */
+.mine-id-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  min-width: 0;
+}
+.mine-id-label {
+  font-size: 12px;
+  line-height: 18px;
+  color: rgba(var(--hg-ink), 0.4);
+  flex-shrink: 0;
+}
+.mine-id-value {
+  font-family: 'Oswald', 'PingFang SC', sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.02em;
+  color: rgba(var(--hg-ink), 0.66);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mine-id-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: rgba(var(--hg-ink), 0.45);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease-out, background 0.15s ease-out;
+}
+.mine-id-copy:hover {
+  color: rgba(var(--hg-ink), 0.9);
+  background: rgba(var(--hg-ink), 0.1);
+}
+.mine-id-copy:disabled { opacity: 0.35; cursor: default; background: none; color: rgba(var(--hg-ink), 0.3); }
+.mine-id-copy-done,
+.mine-id-copy-done:hover { color: var(--hg-brand, #ff7e0d); background: none; }
+.mine-icon-copy,
+.mine-icon-check {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+/* 收藏 / 点赞：数字在上、文字在下，中间一条短分隔线 */
+.mine-stats {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.mine-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 52px;
+}
+.mine-stat-value {
+  font-family: 'Oswald', 'PingFang SC', sans-serif;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 26px;
+  color: rgba(var(--hg-ink), 0.95);
+}
+.mine-stat-label {
+  font-size: 13px;
+  line-height: 18px;
+  color: rgba(var(--hg-ink), 0.45);
+}
+.mine-stat-divider {
+  width: 1px;
+  height: 24px;
+  margin: 0 12px;
+  background: rgba(var(--hg-ink), 0.16);
+}
+
+.mine-refresh {
+  height: 32px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 16px;
+  background: rgba(var(--hg-ink), 0.1);
+  color: rgba(var(--hg-ink), 0.8);
+  font-size: 13px;
+  cursor: pointer;
+}
+.mine-refresh:hover { background: rgba(var(--hg-ink), 0.16); }
+.mine-refresh:disabled { opacity: 0.5; cursor: default; }
+
+/* 三个页签：普通 tab，无下划线无分隔线，选中纯白高亮；字号对齐演员页 tab（20px） */
+.mine-tabs {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.mine-tab {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--hg-text-strong);
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 28px;
+  opacity: 0.4;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 0.2s ease-out;
+}
+.mine-tab:hover { opacity: 0.95; }
+.mine-tab-active {
+  color: rgba(var(--hg-ink), 0.9);
+  font-weight: 500;
+  opacity: 1;
+}
+
+.mine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 18px 16px;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.mine-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  background: none;
+  border: none;
+  text-align: left;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.mine-card-cover {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(var(--hg-ink), 0.08);
+}
+/* 封面 hover：复用首页信息流/推荐页的封面效果（图片在圆角容器内放大，不整体上移） */
+.mine-card:hover .mine-card-cover img { transform: scale(1.06); }
+.mine-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.2s ease-out;
+}
+.mine-card-cover-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: rgba(var(--hg-ink), 0.5);
+}
+/* 标题固定单行，排不下直接省略号（不再折两行，保证每张卡片的标题区高度一致） */
+.mine-card-title {
+  font-size: 13px;
+  line-height: 18px;
+  color: rgba(var(--hg-ink), 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mine-card-meta {
+  font-size: 12px;
+  color: rgba(var(--hg-ink), 0.4);
+}
+/* 列表加载态：Apple 风格指示器居中（不铺骨架卡，避免闪）
+   min-height 让头部/页签位置稳定，加载完成不跳动 */
+.mine-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+  color: rgba(var(--hg-ink), 0.82);
+  animation: mine-fade-in 0.2s ease-out;
+}
+@keyframes mine-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.mine-empty {
+  max-width: 1180px;
+  margin: 60px auto 0;
+  text-align: center;
+}
+.mine-empty-title {
+  margin: 0 0 16px;
+  font-size: 14px;
+  color: rgba(var(--hg-ink), 0.45);
+}
+.mine-login-btn {
+  height: 36px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 18px;
+  background: var(--hg-brand, #ff7e0d);
+  color: #fff;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.mine-login-btn:hover {
+  background: var(--hg-brand-soft, #ff9233);
+}

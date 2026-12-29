@@ -140,15 +140,21 @@ jobs:
           copy "*Setup-$V-arm64.exe"      "release-files/HongGuo-PC-Setup-$V-win-arm64.exe"
           copy "*-$V-win.zip"             "release-files/HongGuo-PC-$V-win-x64.zip"
           copy "*-$V-arm64-win.zip"       "release-files/HongGuo-PC-$V-win-arm64.zip"
-          copy "*-$V-x64.dmg"             "release-files/HongGuo-PC-$V-x64.dmg"
-          copy "*-$V-arm64.dmg"           "release-files/HongGuo-PC-$V-arm64.dmg"
+          # macOS 两个 dmg 同样带平台前缀（与 Windows 的 -win-x64 对齐），
+          # 否则只看文件名分不出是哪个平台的包
+          copy "*-$V-x64.dmg"             "release-files/HongGuo-PC-$V-mac-x64.dmg"
+          copy "*-$V-arm64.dmg"           "release-files/HongGuo-PC-$V-mac-arm64.dmg"
           count=$(ls -1 release-files | wc -l)
           echo "assets: $count"
           [ "$count" -eq 7 ] || { echo "ERROR: 资产数量应为 7，实际 $count"; exit 1; }
           ls -lh release-files
 
       # 发布说明按版本单独存放：docs/releases/v<版本>.md（也兼容 <版本>.md）
+      # 同时从正文推导两件事：
+      #   - Release 标题 = 正文一级标题（如「红果短剧 v2.0.1 预览版」），缺失时回落标签名
+      #   - 是否预发布 = 正文里是否出现 <!-- prerelease --> 标记（预览版/测试版用它，正式版不写）
       - name: Resolve release notes by version
+        id: notes
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -164,16 +170,22 @@ jobs:
           fi
           echo "release notes: $SRC"
           cp "$SRC" release-notes.md
+          NAME="$(sed -n 's/^# //p' release-notes.md | head -n 1)"
+          if [ -z "$NAME" ]; then NAME="红果短剧 $TAG"; fi
+          if grep -q '<!-- prerelease -->' release-notes.md; then PRE=true; else PRE=false; fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "release name: $NAME / prerelease: $PRE"
 
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
-          # 不指定 name 时默认用标签名，这里显式带上产品名
-          name: 红果短剧 ${{ github.ref_name }}
+          # 标题取发布说明的一级标题（正式版即「红果短剧 vX.Y.Z」，预览版会带「预览版」）
+          name: ${{ steps.notes.outputs.name }}
           files: release-files/*
           body_path: release-notes.md
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.notes.outputs.prerelease == 'true' }}
           fail_on_unmatched_files: true
         env:
           # Actions 内置令牌，由 GitHub 自动注入，无需个人令牌

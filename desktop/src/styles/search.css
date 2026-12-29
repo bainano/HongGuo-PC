@@ -11,30 +11,197 @@
   z-index: 1;
 }
 
-/* ---- 主内容区：结果列表 + 分页（1240 居中，顶部避开 64px 固定导航） ---- */
+/* ---- 主内容区（对照官网 .pc-9tg__e：宽 1240、顶部留 134px） ---- */
 .sr-main {
-  margin: 88px auto 0;
+  margin: 134px auto 0;
   position: relative;
   width: 1240px;
   z-index: 1;
 }
 
-/* ---- 结果列表：复用 rank-list，仅去掉其上边距（由 sr-main 控制间距） ---- */
-.sr-list {
-  margin-top: 0;
+/* ---- 页头标题（仅「kw」的搜索结果，无面包屑路径） ---- */
+.sr-page-title {
+  color: rgba(var(--hg-ink), 0.9);
+  font-family: 'PingFang SC';
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+  margin: 0;
 }
 
-/* 换页/重试加载提示条：保留上一页内容期间提示“加载中”，不截断内容 */
-.sr-loading-bar {
-  margin: 0 0 16px;
-  padding: 10px 16px;
+/* ---- 结果列表：复用 rank-list，页头后按官网留 40px ---- */
+.sr-list {
+  margin-top: 40px;
+}
+
+/* ---- 搜索页卡片度量覆写（官网 d5 CSS 实测值，仅作用于搜索页） ---- */
+/* 封面-内容间距 24（榜单为 32）、封面圆角 12、hover 缩放 1.1 */
+.sr-list .rank-article {
+  gap: 24px;
+}
+
+.sr-list .rank-cover-link {
+  border-radius: 12px;
+}
+
+.sr-list .rank-cover-link:hover .rank-cover {
+  transform: scale(1.1);
+}
+
+/* 互动/题材/简介行距 8px（榜单 12px，官网搜索页为 8px） */
+.sr-list .rank-engagement,
+.sr-list .rank-tags {
+  margin-top: 8px;
+}
+
+.sr-list .rank-desc {
+  margin-top: 8px;
+}
+
+/* 选集按钮 48×48、背景 0.06、文字 0.95（官网 pc-episode-btn / pc-play-button） */
+.sr-list .rank-episode-list {
+  column-gap: 12px;
+  grid-template-columns: repeat(auto-fill, 48px);
+  height: 48px;
+}
+
+.sr-list .rank-episode,
+.sr-list .rank-more {
+  background: rgba(var(--hg-ink), 0.06);
+  color: rgba(var(--hg-ink), 0.95);
+  flex-basis: 48px;
+  height: 48px;
+  width: 48px;
+}
+
+.sr-list .rank-episode:hover,
+.sr-list .rank-more:hover {
+  background: rgba(var(--hg-ink), 0.16);
+}
+
+.sr-list .rank-play-button {
+  flex-basis: 168px;
+  height: 48px;
+}
+
+.sr-list .rank-episodes {
+  min-height: 48px;
+}
+
+/* 空封面占位（后端偶发无图条目，避免渲染破图；官网无此场景） */
+.sr-cover-empty {
+  align-items: center;
+  background: rgba(var(--hg-ink), 0.05);
+  display: flex;
+  justify-content: center;
+}
+
+.sr-cover-letter {
+  color: rgba(var(--hg-ink), 0.25);
+  font-family: 'PingFang SC';
+  font-size: 48px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* 题材分隔圆点：inline SVG 不钉死尺寸时会被 flex 行拉成整行宽的灰条（深色下同样扎眼） */
+.sr-list .rank-tag-dot {
+  color: rgba(var(--hg-ink), 0.35);
+  flex: 0 0 auto;
+  height: 4px;
+  margin: 0 8px;
+  width: 4px;
+}
+
+.sr-list .rank-tags > span {
+  flex: 0 0 auto;
+}
+
+/* ---- 简介 hover 全文浮层（官网 pc-tooltip：320px #4d4d4d 圆角12） ---- */
+.sr-desc-wrap {
+  position: relative;
+}
+
+.sr-tip {
+  background: var(--hg-popover);
+  border-radius: 12px;
+  color: var(--hg-text-strong);
+  font-family: 'PingFang SC';
+  font-size: 14px;
+  left: 0;
+  line-height: 22px;
+  max-height: 240px;
+  overflow: hidden;
+  padding: 16px 20px;
+  pointer-events: none;
+  position: fixed;
+  top: 0;
+  transform: translateY(-100%);
+  transition: opacity 0.15s ease-out;
+  width: 320px;
+  z-index: 120;
+}
+
+/* ---- 分页 ----
+   官网实测样式已收敛为全局统一组件 components/Pagination.jsx + styles/pagination.css（hg-* 类），
+   搜索页直接使用默认间距（80px auto），无需页面级覆写。 */
+
+/* ---- 429 限流态 ---- */
+.sr-ratelimit {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 120px 0;
+  text-align: center;
+}
+
+.sr-ratelimit-title {
+  color: rgba(var(--hg-ink), 0.9);
+  font-family: 'PingFang SC';
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+}
+
+.sr-ratelimit-desc {
+  color: rgba(var(--hg-ink), 0.4);
+  font-family: 'PingFang SC';
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.sr-ratelimit-btn {
+  background: rgba(var(--hg-ink), 0.08);
+  border: 0;
   border-radius: 8px;
-  background: hsla(0, 0%, 100%, 0.06);
-  border: 1px solid hsla(0, 0%, 100%, 0.1);
-  color: hsla(0, 0%, 100%, 0.6);
+  color: rgba(var(--hg-ink), 0.9);
+  cursor: pointer;
+  font-family: 'PingFang SC';
+  font-size: 14px;
+  line-height: 20px;
+  margin-top: 12px;
+  padding: 8px 20px;
+  transition: background 0.15s ease;
+}
+
+.sr-ratelimit-btn:hover {
+  background: rgba(var(--hg-ink), 0.16);
+}
+
+.sr-error {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sr-ratelimit-chip {
+  color: #fa6725;
   font-family: 'PingFang SC';
   font-size: 13px;
-  line-height: 18px;
+  line-height: 20px;
+  margin: 0 0 12px;
 }
 
 /* 标题命中关键词高亮（对照原站 pc-highlight） */
@@ -49,7 +216,7 @@
 }
 
 .sr-empty-title {
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   font-family: 'PingFang SC';
   font-size: 20px;
   font-weight: 500;
@@ -57,7 +224,7 @@
 }
 
 .sr-empty-desc {
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   font-family: 'PingFang SC';
   font-size: 14px;
   line-height: 20px;
@@ -68,8 +235,8 @@
 /* 注意：父级 .pc-page 为窗口拖拽区，下拉整体必须 no-drag，否则建议项点击被拖拽吞掉 */
 .pc-search-suggestion {
   -webkit-app-region: no-drag;
-  background: #1c1d1d;
-  border: 1px solid hsla(0, 0%, 100%, 0.08);
+  background: var(--hg-popover);
+  border: 1px solid rgba(var(--hg-ink), 0.08);
   border-radius: 12px;
   max-height: 448px;
   max-width: calc(100vw - 32px);
@@ -93,12 +260,12 @@
 
 .pc-suggest-item:hover,
 .pc-suggest-item-active {
-  background: hsla(0, 0%, 100%, 0.06);
+  background: rgba(var(--hg-ink), 0.06);
 }
 
 /* 放大镜图标（与搜索框内图标同款） */
 .pc-suggest-icon {
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   flex: 0 0 auto;
   height: 15px;
   width: 14px;
@@ -119,7 +286,7 @@
 }
 
 .pc-suggest-title {
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   font-family: 'PingFang SC';
   font-size: 14px;
   line-height: 20px;
@@ -129,7 +296,7 @@
 }
 
 .pc-suggest-sub {
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   font-family: 'PingFang SC';
   font-size: 12px;
   line-height: 17px;

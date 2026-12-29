@@ -4,6 +4,14 @@
   min-width: 1240px;
 }
 
+/* 主窗口内播放（以及应用内推荐流回退）：播放区就是内容区，必须严格跟随窗口/停靠
+   DevTools 之后的真实可视区。否则首页那套 1240 最小宽度会把内容撑在原尺寸上，
+   停靠式 DevTools 只是把播放区「盖住」而不是把它「挤窄」。 */
+.pc-container:has(.pc-player-embed),
+.pc-container:has(.pc-recommend-embed) {
+  min-width: 0;
+}
+
 /* 顶部导航区（含窗口控制按钮的宿主）：fixed 悬浮覆盖（不占文档流），滚动渐变不透明 */
 .pc-page {
   --pc-nav-brand-opacity: 1;
@@ -22,7 +30,7 @@
 }
 
 .pc-page:before {
-  background: #131414;
+  background: var(--hg-bg);
   bottom: 0;
   content: '';
   left: 0;
@@ -33,7 +41,8 @@
   transition: opacity 0.08s linear;
 }
 
-/* header：品牌 + 链接 + 搜索；右缘与窗口按钮区保持最小 16px 间距 */
+/* header：品牌 + 链接 + 搜索 + 个人信息；右缘与窗口按钮区保持 28px 间距
+   （对齐网页版：导航内容铺满整条标题栏，搜索/登录注册贴右侧，不再被 1240 上限收窄） */
 .pc-page .pc-container-header {
   align-items: center;
   display: flex;
@@ -41,7 +50,6 @@
   margin-left: 16px;
   margin-right: 140px;
   position: relative;
-  max-width: 1240px;
   z-index: 1;
 }
 
@@ -63,9 +71,12 @@ html.is-mac .pc-page .pc-container-header {
   width: 110px;
 }
 
-/* 导航工具插入 logo 与链接之间 */
+/* 导航工具插入 logo 与链接之间（视觉对齐：按钮 32px、图标 22px，左右各有 5px
+   纯点击余量，箭头图形本身还内收约 7px；用 -8/26 做光学补偿，让「logo→首个图标」
+   看起来仍接近 24px 的常规间距，「末个图标→首页」保持约 32px 的分组间距） */
 .pc-page .pc-container-header .nv-tools {
-  margin-right: 32px;
+  margin-left: -8px;
+  margin-right: 26px;
 }
 
 .pc-page .pc-icon-link {
@@ -79,16 +90,30 @@ html.is-mac .pc-page .pc-container-header {
   z-index: 1;
 }
 
+/* 品牌 logo 双份素材按主题显隐：白字样用于深色界面，近黑字样用于浅色界面 */
+.pc-page .pc-logo-on-light {
+  display: none;
+}
+
+html[data-theme='light'] .pc-page .pc-logo-on-dark {
+  display: none;
+}
+
+html[data-theme='light'] .pc-page .pc-logo-on-light {
+  display: flex;
+}
+
 .pc-page .links {
   align-items: center;
   display: flex;
+  flex: 0 0 auto;
 }
 
 .pc-page .pc-link {
   align-items: center;
   background: none;
   border: 0;
-  color: #fff;
+  color: var(--hg-text-strong);
   cursor: pointer;
   display: flex;
   font-family: 'PingFang SC';
@@ -101,6 +126,7 @@ html.is-mac .pc-page .pc-container-header {
   opacity: 0.4;
   padding: 0;
   transition: opacity 0.2s ease-out;
+  white-space: nowrap;
   -webkit-user-select: none;
   -ms-user-select: none;
   user-select: none;
@@ -109,6 +135,33 @@ html.is-mac .pc-page .pc-container-header {
 .pc-page .pc-link:hover,
 .pc-page .pc-link-active {
   opacity: 0.9;
+}
+
+/* 主窗口内播放：标题栏固定 64px 一条带不承载内容，播放页接在带下、占满剩余高度
+   （与独立播放窗口 .pl-win-root 的「标题栏 + 播放区」两段式同构） */
+.pc-player-embed {
+  display: flex;
+  height: calc(100vh - 64px);
+  margin-top: 64px;
+  overflow: hidden;
+}
+
+.pc-player-embed > .pl-page {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 网页版回退：应用内推荐页（无独立窗口时占满固定导航下方） */
+.pc-recommend-embed {
+  display: flex;
+  height: calc(100vh - 64px);
+  margin-top: 64px;
+  overflow: hidden;
+}
+
+.pc-recommend-embed > .pl-page {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* 分类 / 榜单 下拉 */
@@ -128,9 +181,9 @@ html.is-mac .pc-page .pc-container-header {
 .pc-page .pc-dropdown-menu {
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
-  background: rgba(38, 39, 41, 0.95);
+  background: var(--hg-glass);
   border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 12px 32px rgba(var(--hg-shadow-ink), 0.28);
   display: flex;
   flex-direction: column;
   left: -10px;
@@ -150,7 +203,7 @@ html.is-mac .pc-page .pc-container-header {
   align-items: center;
   background: none;
   border: 0;
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   cursor: pointer;
   display: flex;
   font-family: 'PingFang SC';
@@ -170,8 +223,8 @@ html.is-mac .pc-page .pc-container-header {
 .pc-page .pc-dropdown-menu a[aria-current],
 .pc-page .pc-dropdown-menu .pc-dropdown-item:focus-visible,
 .pc-page .pc-dropdown-menu .pc-dropdown-item:hover {
-  background: hsla(0, 0%, 100%, 0.06);
-  color: #fff;
+  background: rgba(var(--hg-ink), 0.06);
+  color: var(--hg-text-strong);
 }
 
 /* 搜索框 */
@@ -192,7 +245,7 @@ html.is-mac .pc-page .pc-container-header {
 
 .pc-form {
   align-items: center;
-  background: hsla(0, 0%, 88%, 0.08);
+  background: rgba(var(--hg-ink), 0.08);
   border-radius: 12px;
   display: flex;
   height: 40px;
@@ -204,7 +257,7 @@ html.is-mac .pc-page .pc-container-header {
   background: transparent;
   border: 0;
   caret-color: #fa7705;
-  color: hsla(0, 0%, 100%, 0.7);
+  color: rgba(var(--hg-ink), 0.7);
   flex: 1 1;
   font-family: 'PingFang SC';
   font-size: 14px;
@@ -218,10 +271,10 @@ html.is-mac .pc-page .pc-container-header {
 }
 
 .pc-input::-webkit-input-placeholder {
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
 }
 .pc-input::placeholder {
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
 }
 .pc-input::-webkit-search-cancel-button {
   display: none;
@@ -231,7 +284,7 @@ html.is-mac .pc-page .pc-container-header {
   align-items: center;
   background: transparent;
   border: 0;
-  color: hsla(0, 0%, 100%, 0.7);
+  color: rgba(var(--hg-ink), 0.7);
   cursor: pointer;
   display: flex;
   height: 40px;
@@ -243,7 +296,7 @@ html.is-mac .pc-page .pc-container-header {
 }
 
 .pc-submit:focus-visible {
-  color: #fff;
+  color: var(--hg-text-strong);
 }
 
 .pc-submit-text {
@@ -266,6 +319,160 @@ html.is-mac .pc-page .pc-container-header {
 }
 .pc-search-box:focus-within .pc-submit-text {
   display: block;
+}
+
+/* 个人信息入口：紧贴搜索框右侧（官方：搜索框后 24px 起「登录」，再 16px「注册」） */
+.pc-page .pc-user {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  height: 40px;
+  margin-left: 24px;
+  position: relative;
+}
+
+.pc-page .pc-user-login {
+  background: transparent;
+  border: 0;
+  color: rgba(var(--hg-ink), 0.9);
+  cursor: pointer;
+  font-family: 'PingFang SC';
+  font-size: 16px;
+  font-weight: 500;
+  height: 24px;
+  line-height: 24px;
+  margin: 0;
+  padding: 0;
+  width: 32px;
+}
+
+.pc-page .pc-user-login + .pc-user-login {
+  margin-left: 16px;
+}
+
+.pc-page .pc-user-login:hover {
+  color: var(--hg-text-strong);
+}
+
+/* 已登录：头像 + 昵称 + 展开箭头 */
+.pc-page .pc-user-profile {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: rgba(var(--hg-ink), 0.9);
+  cursor: pointer;
+  display: flex;
+  font-family: 'PingFang SC';
+  gap: 6px;
+  height: 40px;
+  margin: 0;
+  max-width: 180px;
+  padding: 0;
+}
+
+.pc-page .pc-user-profile:hover {
+  color: var(--hg-text-strong);
+}
+
+.pc-user-avatar {
+  border-radius: 50%;
+  display: block;
+  flex: 0 0 auto;
+  height: 24px;
+  object-fit: cover;
+  width: 24px;
+}
+
+.pc-user-avatar-text {
+  align-items: center;
+  background: rgba(var(--hg-ink), 0.16);
+  color: var(--hg-text-strong);
+  display: flex;
+  font-size: 12px;
+  justify-content: center;
+}
+
+.pc-user-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-user-caret {
+  flex: 0 0 auto;
+  opacity: 0.7;
+}
+
+.pc-user-menu {
+  background: var(--hg-popover);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(var(--hg-shadow-ink), 0.45);
+  min-width: 168px;
+  padding: 6px;
+  position: absolute;
+  right: 0;
+  top: 46px;
+  z-index: 220;
+}
+
+.pc-user-menu-id {
+  color: rgba(var(--hg-ink), 0.4);
+  font-size: 12px;
+  line-height: 22px;
+  overflow: hidden;
+  padding: 4px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-user-menu-item {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: rgba(var(--hg-ink), 0.9);
+  cursor: pointer;
+  display: block;
+  font-family: 'PingFang SC';
+  font-size: 14px;
+  line-height: 26px;
+  padding: 6px 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.pc-user-menu-item:hover {
+  background: rgba(var(--hg-ink), 0.08);
+  color: var(--hg-text-strong);
+}
+
+.pc-user-menu-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: rgba(var(--hg-ink), 0.1);
+}
+
+/* 窄窗兜底：窗口贴近最小宽度时依次收窄搜索框、导航项间距与个人信息间距，
+   保证「导航项—搜索框—登录注册」始终单行且不被窗口控制三键压住 */
+@media (max-width: 1150px) {
+  .pc-page .pc-search-box {
+    width: 180px;
+  }
+
+  .pc-page .links .pc-link {
+    margin-right: 24px;
+  }
+
+  .pc-page .pc-user {
+    margin-left: 12px;
+  }
+
+  .pc-page .pc-user-login + .pc-user-login {
+    margin-left: 12px;
+  }
 }
 
 /* 页面内可交互元素不参与窗口拖拽 */
@@ -296,7 +503,7 @@ html.is-mac .pc-page .pc-container-header {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: hsla(0, 0%, 100%, 0.4);
+  color: rgba(var(--hg-ink), 0.4);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -313,27 +520,29 @@ html.is-mac .pc-page .pc-container-header {
 }
 
 .hg-win-btn:hover {
-  background: hsla(0, 0%, 100%, 0.06);
-  color: hsla(0, 0%, 100%, 0.9);
+  background: rgba(var(--hg-ink), 0.06);
+  color: rgba(var(--hg-ink), 0.9);
 }
 
-/* ===== 标题栏导航工具（后退 / 前进 / 刷新，主窗口与播放窗口共用） ===== */
+/* ===== 标题栏导航工具（后退 / 前进 / 刷新 / 分享，主窗口与播放窗口共用） ===== */
 .nv-tools {
   display: flex;
   align-items: center;
-  gap: 6px;
+  /* 按钮 32px + 图标 22px → 每侧 5px 余量；gap 4 保证图标之间的视觉间距约 14px */
+  gap: 4px;
   flex: none;
 }
 
 .nv-tool-btn {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: hsla(0, 0%, 100%, 0.05);
-  color: hsla(0, 0%, 100%, 0.55);
+  /* 标题栏操作按钮：无底色，hover 也不出底色（只靠图标本身变色反馈） */
+  background: transparent;
+  color: rgba(var(--hg-ink), 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -342,16 +551,17 @@ html.is-mac .pc-page .pc-container-header {
   transition: background 0.2s ease-out, color 0.2s ease-out, opacity 0.2s ease-out;
 }
 
+/* 图标尺寸：占按钮的约七成（视觉上图标≈按钮主体，又不至于顶满边） */
 .nv-tool-btn svg {
-  width: 17px;
-  height: 17px;
+  width: 22px;
+  height: 22px;
   display: block;
   pointer-events: none;
 }
 
 .nv-tool-btn:hover:not(:disabled) {
-  background: hsla(0, 0%, 100%, 0.12);
-  color: hsla(0, 0%, 100%, 0.95);
+  background: transparent;
+  color: rgba(var(--hg-ink), 0.95);
 }
 
 .nv-tool-btn:disabled {
@@ -360,15 +570,16 @@ html.is-mac .pc-page .pc-container-header {
   cursor: default;
 }
 
-/* 播放窗口“回到主界面”按钮（仿哔哩哔哩首页导航：图标 + 文字的胶囊按钮） */
+/* 播放窗口“回到主界面”按钮（仿哔哩哔哩首页导航：图标 + 文字的胶囊按钮）；
+   高度与相邻导航钮 / 窗口三键一致（32px），同高同中心，不高出半档 */
 .tb-logo {
   flex: none;
-  height: 34px;
+  height: 32px;
   margin: 0;
   padding: 0 14px 0 10px;
   border: 0;
-  border-radius: 17px;
-  background: hsla(0, 0%, 100%, 0.08);
+  border-radius: 16px;
+  background: rgba(var(--hg-ink), 0.08);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -378,7 +589,7 @@ html.is-mac .pc-page .pc-container-header {
 }
 
 .tb-logo:hover {
-  background: hsla(0, 0%, 100%, 0.16);
+  background: rgba(var(--hg-ink), 0.16);
 }
 
 .tb-logo-img {
@@ -389,7 +600,7 @@ html.is-mac .pc-page .pc-container-header {
 }
 
 .tb-logo-text {
-  color: hsla(0, 0%, 100%, 0.9);
+  color: rgba(var(--hg-ink), 0.9);
   font-size: 13px;
   line-height: 1;
   font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;

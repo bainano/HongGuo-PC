@@ -25,10 +25,9 @@ export default function ShareLinkModal({ onClose, onOpen }) {
       .catch(() => {});
   };
 
-  // 智能检测：粘贴或输入时，只要内容能被解析成分享/网页链接，立即识别并进入确认态。
-  // 若识别为「短链」，则异步请求后端解析重定向，拿到剧集/选集 ID 后再展示确认。
-  const handleChange = (e) => {
-    const v = e.target.value;
+  // 核心识别：把任意文本跑一遍 parseShareLink；短链则异步解析重定向。
+  // 输入/粘贴（onChange）与「读取剪贴板」按钮共用这一入口，保证识别行为一致。
+  const runDetect = (v) => {
     setValue(v);
     setError(null);
     setResolving(false);
@@ -55,6 +54,26 @@ export default function ShareLinkModal({ onClose, onOpen }) {
     }
     setDetected(r);
     loadTitle(r);
+  };
+
+  const handleChange = (e) => runDetect(e.target.value);
+
+  // 一键读取剪贴板：用户点击才读取，读到的内容直接跑识别。非后台轮询、非自动弹窗。
+  const readClipboardInto = () => {
+    const c = window.hgWin;
+    if (!c || !c.readClipboard) {
+      setError('当前环境不支持读取剪贴板');
+      return;
+    }
+    Promise.resolve(c.readClipboard())
+      .then((t) => {
+        if (!t) {
+          setError('剪贴板为空');
+          return;
+        }
+        runDetect(t);
+      })
+      .catch(() => setError('读取剪贴板失败'));
   };
 
   // 手动「打开」（兜底：自动检测未触发时）
@@ -106,7 +125,7 @@ export default function ShareLinkModal({ onClose, onOpen }) {
           <>
             <p className="hg-modal-desc">
               粘贴手机红果 APP 分享链接，或官网剧集网页链接（如
-              hongguoduanju.com/detail?series_id=…），系统会自动识别。
+              hongguoduanju.com/detail?series_id=…），系统会自动识别；也可直接点「读取剪贴板」一键取用。
             </p>
             <input
               ref={inputRef}
@@ -122,6 +141,14 @@ export default function ShareLinkModal({ onClose, onOpen }) {
             {resolving && <p className="hg-share-hint">正在解析分享链接…</p>}
             {error && <p className="hg-share-error">{error}</p>}
             <div className="hg-modal-actions">
+              <button
+                type="button"
+                className="hg-modal-btn"
+                style={{ marginRight: 'auto' }}
+                onClick={readClipboardInto}
+              >
+                读取剪贴板
+              </button>
               <button type="button" className="hg-modal-btn" onClick={onClose}>
                 取消
               </button>

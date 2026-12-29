@@ -52,3 +52,14 @@ desktop/legacy/
 
 # ===== Tooling artifacts: browser automation 快照，非项目内容 =====
 .playwright-cli/
+
+# ===== 本机临时物 / 抓取数据（不进仓库） =====
+# Temp\ 是本机调试、备份、E2E harness 的落地目录（含 GB 级安装包缓存）
+/Temp/
+# 原站页面与榜单的原始抓取数据（体量大且可随时重抓）
+/_scrape/
+/docs/rank-scrape/
+# 编辑器/截图工具输入的图片
+/.qoder-input-images/
+# 样式改版时的临时备份目录
+/desktop/src/Temp_styles_backup_*/

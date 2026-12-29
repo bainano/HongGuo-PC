@@ -1,0 +1,570 @@
+/* ===== 登录弹窗（复刻官方 hongguoduanju.com 登录弹窗）=====
+   数值来源：headless Edge 实测官方弹窗计算样式（卡片 800×486 / 圆角 20 / 底色 rgb(34,36,36)）。
+   左栏 400（padding 146 40 0），右栏 400（padding-top 80），两栏间 1px 分隔线。 */
+
+.lg-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 10002; /* 高于关闭确认弹窗（10001）与顶部导航 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--hg-scrim);
+  -webkit-app-region: no-drag;
+  animation: lg-mask-in 0.16s ease-out;
+}
+
+@keyframes lg-mask-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.lg-card {
+  position: relative;
+  width: 800px;
+  height: 486px;
+  max-width: calc(100vw - 32px);
+  background: var(--hg-modal-bg);
+  border-radius: 20px;
+  overflow: hidden;
+  color: var(--hg-text-strong);
+  font-size: 14px;
+  line-height: 1.4;
+  animation: lg-card-in 0.18s ease-out;
+}
+
+@keyframes lg-card-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 左上角点缀层（官方 .pc-fVbLP5）：
+   380×380 绝对定位，水平镜像(scaleX(-1))；底层一张 SVG radialGradient 渐隐 mask，
+   把四角裁成柔和光斑；背景胶片光图由 ::before 铺 285×285。
+   mask SVG 与 ::before 背景图均原样取自官网（dialog-glow.webp 已本地化到 src/assets）。 */
+.lg-glow {
+  position: absolute;
+  left: -50px;
+  top: -70px;
+  width: 380px;
+  height: 380px;
+  pointer-events: none;
+  transform: scaleX(-1);
+  -webkit-mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzODAiIGhlaWdodD0iMzgwIiBmaWxsPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgcHJlc2VydmVBc3BlY3RSYXRpbz0ibm9uZSIgc3R5bGU9ImRpc3BsYXk6YmxvY2siPjxwYXRoIGZpbGw9InVybCgjYSkiIGQ9Ik0wIDBoMzgwdjM4MEgweiIgb3BhY2l0eT0iLjQiLz48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIwIiBjeT0iMCIgcj0iMSIgZ3JhZGllbnRUcmFuc2Zvcm09InJvdGF0ZSgxNDAuMTYzIDkzLjkxNyAxMDQuNzE3KXNjYWxlKDE3Mi4yNTQgMTI4LjY3MSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBzdG9wLWNvbG9yPSIjRDlEOUQ5Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNzM3MzczIiBzdG9wLW9wYWNpdHk9IjAiLz48L3JhZGlhbEdyYWRpZW50PjwvZGVmcz48L3N2Zz4=") center/380px 380px no-repeat;
+  mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzODAiIGhlaWdodD0iMzgwIiBmaWxsPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgcHJlc2VydmVBc3BlY3RSYXRpbz0ibm9uZSIgc3R5bGU9ImRpc3BsYXk6YmxvY2siPjxwYXRoIGZpbGw9InVybCgjYSkiIGQ9Ik0wIDBoMzgwdjM4MEgweiIgb3BhY2l0eT0iLjQiLz48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIwIiBjeT0iMCIgcj0iMSIgZ3JhZGllbnRUcmFuc2Zvcm09InJvdGF0ZSgxNDAuMTYzIDkzLjkxNyAxMDQuNzE3KXNjYWxlKDE3Mi4yNTQgMTI4LjY3MSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBzdG9wLWNvbG9yPSIjRDlEOUQ5Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNzM3MzczIiBzdG9wLW9wYWNpdHk9IjAiLz48L3JhZGlhbEdyYWRpZW50PjwvZGVmcz48L3N2Zz4=") center/380px 380px no-repeat;
+}
+
+.lg-glow::before {
+  content: "";
+  position: absolute;
+  left: 98px;
+  top: -19px;
+  width: 285px;
+  height: 285px;
+  transform: scaleX(-1);
+  background: url("../assets/dialog-glow.webp") 50%/cover no-repeat;
+}
+
+/* 浅色主题适配：上面那层是深色胶片光照片 + 为深底调的 SVG 亮度遮罩，
+   放到白卡上会变成一块带硬边界的灰脏斑，原样沿用不可行。
+   浅色下改为同位置、同尺寸的品牌暖色柔光（closest-side 保证边缘完全淡出到 0），
+   不再引用照片与亮度遮罩；深色主题的观感完全不受影响。 */
+html[data-theme='light'] .lg-glow {
+  -webkit-mask: none;
+  mask: none;
+  background: none;
+  /* 官方那层靠 scaleX(-1) 把偏右的图翻到左上角；浅色这版是 CSS 渐变，直接把坐标写死在左上角，
+     多出这一次镜像反而会把柔光整体往右挪，位置与深色主题对不上，所以一并取消。 */
+  transform: none;
+}
+
+html[data-theme='light'] .lg-glow::before {
+  left: -40px;
+  top: -75px;
+  width: 400px;
+  height: 400px;
+  transform: none;
+  background:
+    radial-gradient(closest-side, rgba(255, 126, 13, 0.24) 0%, rgba(255, 126, 13, 0.12) 45%, rgba(255, 126, 13, 0) 100%),
+    radial-gradient(closest-side at 66% 62%, rgba(88, 196, 186, 0.16) 0%, rgba(88, 196, 186, 0) 100%);
+}
+
+.lg-title {
+  position: absolute;
+  left: 40px;
+  top: 48px;
+  margin: 0;
+  width: 240px;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 34px;
+  color: var(--hg-text-strong);
+}
+
+.lg-close {
+  position: absolute;
+  right: 24px;
+  top: 24px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  -webkit-app-region: no-drag;
+}
+
+/* 官网 hover：白底 0.8 色块 + 隐藏原图（由 ::before 色块承担），图标本体保持 0.3 白 */
+.lg-close svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.lg-close:hover svg path {
+  fill-opacity: 0.8;
+}
+
+.lg-body {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 436px;
+}
+
+.lg-divider {
+  position: absolute;
+  left: 400px;
+  top: 48px;
+  bottom: 48px;
+  width: 1px;
+  background: rgba(var(--hg-ink), 0.08);
+  pointer-events: none;
+}
+
+/* ---------- 左栏：验证码登录 ---------- */
+.lg-left {
+  width: 400px;
+  box-sizing: border-box;
+  padding: 146px 40px 0;
+  flex: none;
+}
+
+.lg-left-title {
+  margin: 0 0 16px;
+  height: 20px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--hg-text-strong);
+}
+
+.lg-field {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: rgba(var(--hg-ink), 0.05);
+  margin-bottom: 16px;
+}
+
+.lg-field + .lg-field {
+  margin-bottom: 0;
+}
+
+.lg-area {
+  display: flex;
+  align-items: center;
+  width: 42px;
+  margin-right: 12px;
+  color: rgba(var(--hg-ink), 0.55);
+  flex: none;
+}
+
+.lg-area-code {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--hg-text-strong);
+}
+
+.lg-area svg {
+  margin-left: 2px;
+}
+
+.lg-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--hg-text-strong);
+  font-size: 14px;
+  font-family: inherit;
+  line-height: 22px;
+}
+
+.lg-input::placeholder {
+  color: rgba(var(--hg-ink), 0.4);
+}
+
+.lg-send {
+  flex: none;
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  font-family: inherit;
+  color: rgba(var(--hg-ink), 0.3);
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+
+.lg-send:not(:disabled) {
+  color: rgba(var(--hg-ink), 0.75);
+  cursor: pointer;
+}
+
+.lg-send:not(:disabled):hover {
+  color: var(--hg-text-strong);
+}
+
+.lg-error {
+  height: 30px;
+  box-sizing: border-box;
+  padding: 8px 0 0 16px;
+  font-size: 12px;
+  line-height: 20px;
+  color: rgb(244, 50, 7);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lg-error-action {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: rgb(250, 119, 5);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* 官方页面兜底入口：与「改用扫码」并列，靠右单独一组，避免两条引导挤在一起 */
+.lg-error-action-official {
+  margin-left: 12px;
+}
+
+.lg-error-action[disabled] {
+  color: rgba(var(--hg-ink), 0.4);
+  cursor: default;
+  text-decoration: none;
+}
+
+.lg-agreement {
+  margin: 6px 0 0;
+  height: 22px;
+  font-size: 14px;
+  line-height: 22px;
+  color: rgba(var(--hg-ink), 0.4);
+  text-align: center;
+}
+
+.lg-agreement a {
+  color: rgba(var(--hg-ink), 0.4);
+  text-decoration: none;
+  -webkit-app-region: no-drag;
+}
+
+.lg-agreement a:hover {
+  color: rgba(var(--hg-ink), 0.7);
+}
+
+.lg-submit {
+  display: block;
+  width: 280px;
+  height: 48px;
+  margin: 36px 20px 0;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(155.645deg, rgb(255, 126, 13), rgb(255, 146, 51));
+  color: #fff;
+  font-size: 16px;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.lg-submit:hover {
+  filter: brightness(1.06);
+}
+
+.lg-submit-disabled,
+.lg-submit:disabled {
+  opacity: 0.5;
+  cursor: default;
+  filter: none;
+}
+
+/* ---------- 右栏：扫码登录 ---------- */
+.lg-right {
+  position: relative;
+  width: 400px;
+  box-sizing: border-box;
+  padding: 80px 0 0;
+  flex: none;
+  text-align: center;
+}
+
+.lg-qr-title {
+  margin: 0;
+  height: 28px;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+  color: var(--hg-text-strong);
+}
+
+.lg-tabs {
+  display: flex;
+  width: 312px;
+  height: 41px;
+  margin: 20px auto 0;
+}
+
+.lg-tab {
+  position: relative;
+  width: 156px;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 16px;
+  font-weight: 500;
+  font-family: inherit;
+  color: rgba(var(--hg-ink), 0.5);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.lg-tab:hover {
+  color: rgba(var(--hg-ink), 0.8);
+}
+
+.lg-tab-active,
+.lg-tab-active:hover {
+  color: var(--hg-text-strong);
+}
+
+.lg-tab-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: rgb(250, 119, 5);
+}
+
+.lg-tab-icon {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.lg-qr-wrap {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  box-sizing: border-box;
+  margin: 24px auto 0;
+  padding: 6px;
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.lg-qr-img {
+  display: block;
+  width: 120px;
+  height: 120px;
+}
+
+.lg-qr-skeleton {
+  width: 120px;
+  height: 120px;
+  background: linear-gradient(90deg, #f1f1f1 25%, #e3e3e3 37%, #f1f1f1 63%);
+  background-size: 400% 100%;
+  animation: lg-qr-shimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes lg-qr-shimmer {
+  from { background-position: 100% 50%; }
+  to { background-position: 0 50%; }
+}
+
+.lg-qr-refresh {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  color: rgba(0, 0, 0, 0.72);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.lg-qr-refresh-tip {
+  font-size: 12px;
+  color: rgb(250, 119, 5);
+}
+
+.lg-qr-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.72);
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.lg-hint {
+  margin-top: 20px;
+  font-size: 14px;
+  line-height: 24px;
+  color: rgba(var(--hg-ink), 0.4);
+}
+
+.lg-hint-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 22px;
+  line-height: 22px;
+}
+
+.lg-hint-line + .lg-hint-line {
+  margin-top: 2px;
+}
+
+.lg-hint-app {
+  color: rgb(250, 119, 5);
+}
+
+.lg-qr-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+/* 登录后返回动作上下文（官方无此文案，落在卡片底部 50px 留白带内，保持主体像素不变） */
+.lg-intent {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(var(--hg-ink), 0.32);
+  pointer-events: none;
+}
+
+/* 抖音 Tab：只保留一枚抖音图标占位（官方该 Tab 本就没有二维码块，
+   二维码由抖音授权页自己渲染），尺寸沿用二维码块 132×132 的站位，仅做视觉居中 */
+.lg-douyin-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 132px;
+  height: 132px;
+  box-sizing: border-box;
+  margin: 24px auto 0;
+}
+
+.lg-douyin-icon {
+  display: flex;
+  color: rgba(var(--hg-ink), 0.88);
+}
+
+.lg-douyin-icon svg {
+  width: 38px;
+  height: 43.3px;
+}
+
+/* 抖音 Tab 的说明两行比左侧二维码说明更贴按钮，压缩行高避免与按钮重叠 */
+.lg-hint-douyin {
+  margin-top: 10px;
+}
+
+.lg-hint-douyin .lg-hint-line {
+  height: 20px;
+  line-height: 20px;
+}
+
+/* 抖音授权按钮：绝对贴住右栏底部（= 左侧「登录/注册」按钮底边），
+   这样两栏主按钮天然同一水平线，不受上方说明文案行数影响 */
+.lg-douyin-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 280px;
+  height: 48px;
+  margin: 0;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(155.645deg, rgb(255, 126, 13), rgb(255, 146, 51));
+  color: #fff;
+  font-size: 16px;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.lg-douyin-btn:hover {
+  filter: brightness(1.06);
+}
+
+.lg-douyin-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  filter: none;
+}
+
+/* 窄屏兜底：保持 800×486 比例整体缩小，不改变内部像素关系 */
+@media (max-width: 860px) {
+  .lg-card {
+    transform: scale(calc((100vw - 40px) / 800));
+    transform-origin: center center;
+  }
+}
