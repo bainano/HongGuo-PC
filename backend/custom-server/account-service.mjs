@@ -242,6 +242,7 @@ export function createAccountService({ authService, dataDir, log = console.log }
   const LIST_TTL = 60 * 1000;
   const listCache = new Map();
   const listInflight = new Map();
+  let selfRelationCache = null; // 本人粉丝/获赞，60s 缓存
   const memoList = (key, fresh, produce) => {
     if (!fresh) {
       const hit = listCache.get(key);
@@ -645,9 +646,47 @@ export function createAccountService({ authService, dataDir, log = console.log }
     return { followed: Boolean(follow), confirmed: false };
   }
 
+  // 本人（读者账号）的粉丝 / 获赞。
+  // 关键口径（2026-12-30 实测）：profile/get 的 user_id 必须是「短剧 UGC user_id」——
+  //   本人这个号就是登录态里的 user.id（1070249615048889，也是 info.req_id）；
+  //   既不是 biz_user_id（红果号 225966398968，拿它查只会得到空壳「用户22596639」），
+  //   也不是 info 里那个 encode user_id。查对之后 base_info.user_name 就是本人昵称。
+  async function selfRelation({ fresh = false } = {}) {
+    if (!fresh) {
+      const hit = selfRelationCache;
+      if (hit && Date.now() - hit.at < LIST_TTL) return hit.value;
+    }
+    const state = requireState();
+    const uid = String(state.user?.id || "").trim();
+    if (!/^\d{6,30}$/.test(uid)) throw new AccountError("读不到本人 UGC 号", { code: "ACCOUNT_BAD_RESPONSE" });
+    const data = await appJson("/reading/user/profile/get/v1/", { values: { user_id: uid } });
+    const relation = data?.ugc_user?.user_relation || {};
+    const value = {
+      uid,
+      name: String(data?.ugc_user?.base_info?.user_name || ""),
+      // 官方对本账号这三项都返回 0（读者号未参与 UGC 统计），照实返回、不编数字
+      fansCount: Number(relation.fans_num) || 0,
+      diggedCount: Number(relation.recv_digged_count) || 0,
+    };
+    selfRelationCache = { value, at: Date.now() };
+    return value;
+  }
+
   async function overview({ fresh = false } = {}) {
     const state = requireState();
-    // 与页签列表共用同一份缓存/在途请求：一次进「我的」不再把收藏、点赞各查两遍
+    // 粉丝/获赞先单独串行拉：和收藏/点赞/关注列表并发时上游会回 100107「network err」，
+    // 先单独请求再拉列表就稳定（实测）。失败重试一次。
+    let self = { status: "rejected" };
+    for (let i = 0; i < 2; i += 1) {
+      try {
+        self = { status: "fulfilled", value: await selfRelation({ fresh: fresh || i > 0 }) };
+        break;
+      } catch (error) {
+        self = { status: "rejected", reason: error };
+        if (i === 0) await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+    if (self.status === "rejected") log(`[account] 本人粉丝/获赞读取失败: ${self.reason?.message || self.reason}`);
     const [favorites, likes, followed] = await Promise.allSettled([
       listFavorites({ fresh }),
       listLikes({ fresh }),
@@ -669,10 +708,11 @@ export function createAccountService({ authService, dataDir, log = console.log }
       likeCount: likes.status === "fulfilled" ? likes.value.total : null,
       // 关注数取官方「我关注的用户」列表实际条数（App 侧真实数据）
       followCount: followed.status === "fulfilled" ? followed.value.total : null,
-      // 粉丝 / 获赞：官方账号接口（/reading/user/info/v1/）与 passport 账号信息都没有这两个计数，
-      // 读者账号在 App 里也没有可读的个人主页，故返回 null（前端显示 —），不编数字
-      fansCount: null,
-      diggedCount: null,
+      // 粉丝 / 获赞：官方 profile/get 按本人短剧 UGC 号（登录态 user.id）读出的 user_relation。
+      // 本账号（网页 OAuth 读者号）官方给的是 0，照实显示 0；读不到才退 null（前端显示 —）。
+      fansCount: self.status === "fulfilled" ? self.value.fansCount : null,
+      diggedCount: self.status === "fulfilled" ? self.value.diggedCount : null,
+      ugcUserId: self.status === "fulfilled" ? self.value.uid : "",
     };
   }
 
