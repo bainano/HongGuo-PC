@@ -546,10 +546,10 @@ export function createAccountService({ authService, dataDir, log = console.log }
   // 关系读：账号接口 /reading/user/profile/get/v1/ 返回的 ugc_user.user_relation 带
   //   relation_type（1 无关系 / 2 已关注 / 3 对方关注我 / 4 互相关注）、fans_num（TA 的粉丝）、
   //   recv_digged_count（TA 的获赞）；只有带登录 Cookie 读才准（游客一律 1 / 0）。
-  // 关注写：红果 App 演员页走 comment 域的 do_action（object_type=User(1)、action_type=Subscribe(25)/CancelSubscribe(26)），
-  //   见 81199000/GuoDuo core/account-feed.cjs 的反编译实证；本机实测当前账号被风控挡回
-  //   103012「hit shark rule」，而 https://…/reading/ugc/general/follow 对短剧账号固定 101003。
-  //   因此写入失败时直接抛错，由前端退回本机台账——不静默假装写成功。
+  // 关注写已下线（v2.0.2）：红果 App 演员页走 comment 域的 do_action
+  //   （object_type=User(1)、action_type=Subscribe(25)/CancelSubscribe(26)），本机实测当前账号
+  //   被风控挡回 103012「hit shark rule」，/reading/ugc/general/follow 固定 101003，
+  //   multi_follow 等回 code 0 但不生效（静默 no-op）。三条通道全败，故只保留下面的只读关系与列表。
   const FOLLOWED_RELATION_TYPES = [2, 4];
 
   const actorIdOf = (value) => normalizeId(value);
@@ -608,49 +608,6 @@ export function createAccountService({ authService, dataDir, log = console.log }
         .filter((row) => row.name);
       return { items, total: items.length };
     });
-  }
-
-  async function setActorFollow(redId, follow) {
-    requireState();
-    const id = actorIdOf(redId);
-    if (!id) {
-      throw new AccountError("演员红果号无效", { code: "ACCOUNT_INPUT", status: 400 });
-    }
-    // 参数形态照 81199000/GuoDuo 与 jackotom/hongguo-drama
-    // （scripts/sdk-playback/vendor/phone_account/phone_author_follow.py）的实证实现：
-    // business_param.shark_param 是风控侧要求的页面上下文，缺了必被挡；X-Reading-Request 是 App 侧每请求必带的读请求号
-    await commentCall(
-      "/novel/commentapi/comment/do_action/v1/",
-      {
-        object_id: id,
-        object_type: 1,
-        action_type: follow ? 25 : 26,
-        aid: 8662,
-        business_param: {
-          shark_param: {
-            enter_from: "ShortSeriesDetailActivity",
-            previous_page: "MainFragmentActivity",
-            page_list: "MainFragmentActivity,ShortSeriesDetailActivity",
-          },
-        },
-      },
-      {
-        extraHeaders: {
-          "X-Reading-Request": `${Date.now()}-${100000000 + Math.floor(Math.random() * 900000000)}`,
-        },
-      },
-    );
-    invalidateList("followed-actors");
-    // 写接口对「被风控拦下但仍回 0」的情况不可信，一律回读关系确认
-    try {
-      const rel = await actorRelation(id);
-      if (rel.followedByMe === Boolean(follow)) {
-        return { followed: Boolean(follow), confirmed: true, relation: rel };
-      }
-    } catch (_) {
-      /* 回读失败不算写失败，下面按未确认返回 */
-    }
-    return { followed: Boolean(follow), confirmed: false };
   }
 
   // 本人（读者账号）的粉丝 / 获赞。
@@ -738,8 +695,6 @@ export function createAccountService({ authService, dataDir, log = console.log }
     postDanmaku,
     deleteComment,
     actorRelation,
-    listFollowedActors,
-    setActorFollow,
     invalidateAll,
   };
 }

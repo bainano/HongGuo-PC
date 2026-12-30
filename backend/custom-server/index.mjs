@@ -862,9 +862,6 @@ const server = http.createServer(async (req, res) => {
         accountService.listLikes({ fresh: u.searchParams.get('fresh') === '1' }),
       '/api/account/history': () =>
         accountService.listHistory({ fresh: u.searchParams.get('fresh') === '1' }),
-      // 演员关注：官方「我关注的用户」列表（App 侧真实数据）
-      '/api/account/actors/followed': () =>
-        accountService.listFollowedActors({ fresh: u.searchParams.get('fresh') === '1' }),
     };
     if (req.method === 'GET' && accountReads[pathname]) {
       try {
@@ -885,13 +882,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (
       req.method === 'POST' &&
-      ['/api/account/favorite', '/api/account/like', '/api/account/comment', '/api/account/danmaku', '/api/account/progress', '/api/account/actor/follow'].includes(pathname)
+      ['/api/account/favorite', '/api/account/like', '/api/account/comment', '/api/account/danmaku', '/api/account/progress'].includes(pathname)
     ) {
       try {
         const body = await readJson(req);
         let result;
-        if (pathname === '/api/account/actor/follow') result = await accountService.setActorFollow(body.redId || body.actorId, Boolean(body.follow));
-        else if (pathname === '/api/account/favorite') result = await accountService.setFavorite(body.seriesId, Boolean(body.add));
+        if (pathname === '/api/account/favorite') result = await accountService.setFavorite(body.seriesId, Boolean(body.add));
         else if (pathname === '/api/account/like') result = await accountService.setLike(body.vid, Boolean(body.add));
         else if (pathname === '/api/account/progress') result = await accountService.reportProgress(body || {});
         else if (pathname === '/api/account/danmaku') {
