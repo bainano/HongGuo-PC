@@ -533,12 +533,107 @@ export function createAccountService({ authService, dataDir, log = console.log }
     return { deleted: true, commentId: id, raw: json };
   }
 
+  // ===== 演员（UGC 作者）关系 =====
+  // 关系读：账号接口 /reading/user/profile/get/v1/ 返回的 ugc_user.user_relation 带
+  //   relation_type（1 无关系 / 2 已关注 / 3 对方关注我 / 4 互相关注）、fans_num（TA 的粉丝）、
+  //   recv_digged_count（TA 的获赞）；只有带登录 Cookie 读才准（游客一律 1 / 0）。
+  // 关注写：红果 App 演员页走 comment 域的 do_action（object_type=User(1)、action_type=Subscribe(25)/CancelSubscribe(26)），
+  //   见 81199000/GuoDuo core/account-feed.cjs 的反编译实证；本机实测当前账号被风控挡回
+  //   103012「hit shark rule」，而 https://…/reading/ugc/general/follow 对短剧账号固定 101003。
+  //   因此写入失败时直接抛错，由前端退回本机台账——不静默假装写成功。
+  const FOLLOWED_RELATION_TYPES = [2, 4];
+
+  const actorIdOf = (value) => normalizeId(value);
+
+  function pickActorRelation(json) {
+    const user = json?.ugc_user || {};
+    const base = user.base_info || {};
+    const rel = user.user_relation || {};
+    const relationType = Number(rel.relation_type) || 0;
+    return {
+      redId: String(base.user_id || ""),
+      name: String(base.user_name || ""),
+      avatar: String(base.expand_user_avatar || base.user_avatar || ""),
+      intro: String(base.description || ""),
+      fans: Math.max(0, Number(rel.fans_num) || 0),
+      digged: Math.max(0, Number(rel.recv_digged_count) || 0),
+      followedByMe: FOLLOWED_RELATION_TYPES.includes(relationType),
+      canFollow: rel.can_follow !== false,
+      relationType,
+    };
+  }
+
+  async function actorRelation(redId) {
+    requireState();
+    const id = actorIdOf(redId);
+    if (!id) {
+      throw new AccountError("演员红果号无效", { code: "ACCOUNT_INPUT", status: 400 });
+    }
+    const json = await appJson("/reading/user/profile/get/v1/", { values: { user_id: id } });
+    return pickActorRelation(json);
+  }
+
+  async function listFollowedActors({ fresh = false } = {}) {
+    return memoList("followed-actors", fresh, async () => {
+      const data = await appJson("/reading/user/follow/more_users/v1/", {
+        values: { offset: "0", count: "50" },
+      });
+      const rows = Array.isArray(data?.user_list) ? data.user_list : [];
+      const items = rows
+        .map((row) => {
+          const base = row?.base_info || {};
+          const rel = row?.user_relation || {};
+          const titles = Array.isArray(row?.user_tag?.user_title_info)
+            ? row.user_tag.user_title_info.map((t) => String(t?.zh_title || "").trim()).filter(Boolean)
+            : [];
+          return {
+            id: String(base.actor_id || base.user_id || ""),
+            redId: String(base.user_id || ""),
+            name: String(base.user_name || ""),
+            avatar: String(base.expand_user_avatar || base.user_avatar || ""),
+            intro: String(base.description || ""),
+            fans: Math.max(0, Number(rel.fans_num) || 0),
+            role: titles.join(" / "),
+          };
+        })
+        .filter((row) => row.name);
+      return { items, total: items.length };
+    });
+  }
+
+  async function setActorFollow(redId, follow) {
+    requireState();
+    const id = actorIdOf(redId);
+    if (!id) {
+      throw new AccountError("演员红果号无效", { code: "ACCOUNT_INPUT", status: 400 });
+    }
+    await commentCall("/novel/commentapi/comment/do_action/v1/", {
+      object_id: id,
+      object_type: 1,
+      action_type: follow ? 25 : 26,
+      aid: 8662,
+      business_param: {},
+    });
+    invalidateList("followed-actors");
+    // 写接口对「被风控拦下但仍回 0」的情况不可信，一律回读关系确认
+    try {
+      const rel = await actorRelation(id);
+      if (rel.followedByMe === Boolean(follow)) {
+        return { followed: Boolean(follow), confirmed: true, relation: rel };
+      }
+    } catch (_) {
+      /* 回读失败不算写失败，下面按未确认返回 */
+    }
+    return { followed: Boolean(follow), confirmed: false };
+  }
+
   async function overview({ fresh = false } = {}) {
     const state = requireState();
     // 与页签列表共用同一份缓存/在途请求：一次进「我的」不再把收藏、点赞各查两遍
-    const [favorites, likes] = await Promise.allSettled([
+    const [favorites, likes, followed] = await Promise.allSettled([
       listFavorites({ fresh }),
       listLikes({ fresh }),
+      listFollowedActors({ fresh }),
     ]);
     // 红果号来自 App 资料接口（biz_user_id），不是 this.user.id（那是抖音 passport uid）
     let redId = "";
@@ -554,6 +649,12 @@ export function createAccountService({ authService, dataDir, log = console.log }
       redId: redId || "",
       favoriteCount: favorites.status === "fulfilled" ? favorites.value.total : null,
       likeCount: likes.status === "fulfilled" ? likes.value.total : null,
+      // 关注数取官方「我关注的用户」列表实际条数（App 侧真实数据）
+      followCount: followed.status === "fulfilled" ? followed.value.total : null,
+      // 粉丝 / 获赞：官方账号接口（/reading/user/info/v1/）与 passport 账号信息都没有这两个计数，
+      // 读者账号在 App 里也没有可读的个人主页，故返回 null（前端显示 —），不编数字
+      fansCount: null,
+      diggedCount: null,
     };
   }
 
@@ -571,5 +672,8 @@ export function createAccountService({ authService, dataDir, log = console.log }
     postComment,
     postDanmaku,
     deleteComment,
+    actorRelation,
+    listFollowedActors,
+    setActorFollow,
   };
 }

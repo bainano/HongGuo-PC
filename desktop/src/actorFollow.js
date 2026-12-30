@@ -7,6 +7,7 @@
 // 状态即时反映在演员页与播放页的小药丸按钮上；等官方开放接口再切到真关注，存储结构不用改。
 // 多窗口同步：自定义事件 'hg-follow-actors' + window storage 事件。
 import { getAuthState } from './auth.js';
+import { requestJSON } from './api.js';
 
 const KEY = 'hg_follow_actors_v1';
 const EVENT = 'hg-follow-actors';
@@ -86,4 +87,60 @@ export function listFollowedActors() {
   return readAll()
     .filter((it) => String(it.owner || '') === owner)
     .sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
+// ===== 官方账号侧的关注（v2.0.2 起接入）=====
+// 读：/api/account/actor/<红果号>/relation → { followedByMe, fans, digged, canFollow }
+//     官方返回的关系只有带登录态才准，用它校正本机台账（例如在手机 App 里取关过）。
+// 写：/api/account/actor/follow → 后端走红果 App 的 comment do_action（object_type=1、action_type=25/26）。
+//     该接口目前会被官方风控挡回（103012 hit shark rule），失败时抛错，由调用方退回本机台账。
+export async function syncActorFollowFromServer(actor) {
+  const redId = String(actor?.redId || '').trim();
+  if (!redId) return null;
+  try {
+    const rel = await requestJSON(`/api/account/actor/${encodeURIComponent(redId)}/relation`);
+    setActorFollowLocal(actor, Boolean(rel?.followedByMe));
+    return rel;
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function pushActorFollow(actor, follow) {
+  const redId = String(actor?.redId || '').trim();
+  if (!redId) throw new Error('缺少红果号');
+  const want = follow === undefined ? !isActorFollowed(actor?.id) : Boolean(follow);
+  const res = await requestJSON('/api/account/actor/follow', {
+    method: 'POST',
+    body: { redId, follow: want },
+  });
+  setActorFollowLocal(actor, want);
+  return { followed: want, confirmed: Boolean(res?.confirmed) };
+}
+
+// 直接写入本机台账的指定状态（服务端结果回写或校正时用）
+export function setActorFollowLocal(actor, followed) {
+  const id = String(actor?.id || '');
+  if (!id) return;
+  const owner = ownerId();
+  const list = readAll();
+  const index = list.findIndex((it) => String(it.id) === id && String(it.owner || '') === owner);
+  const want = Boolean(followed);
+  if (index >= 0) {
+    if (want) return;
+    list.splice(index, 1);
+    writeAll(list);
+    return;
+  }
+  if (!want) return;
+  list.push({
+    id,
+    owner,
+    name: String(actor?.name || ''),
+    avatar: String(actor?.avatar || ''),
+    role: String(actor?.role || ''),
+    redId: String(actor?.redId || ''),
+    at: Date.now(),
+  });
+  writeAll(list);
 }

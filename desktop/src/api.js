@@ -487,6 +487,12 @@ export async function fetchAccountOverview({ fresh = false } = {}) {
   return getJSON(withFresh('/api/account/overview', fresh));
 }
 
+// 官方「我关注的用户」（红果 App 账号接口，走 /reading/user/follow/more_users）
+export async function fetchAccountFollowedActors({ fresh = false } = {}) {
+  if (!isLoggedIn()) return { items: [], total: 0 };
+  return getJSON(withFresh('/api/account/actors/followed', fresh));
+}
+
 export async function fetchAccountFavorites({ fresh = false } = {}) {
   if (!isLoggedIn()) return { items: [], total: 0 };
   return getJSON(withFresh('/api/account/favorites', fresh));

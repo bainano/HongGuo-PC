@@ -136,6 +136,15 @@ const ACCOUNT_API_ALLOWLIST = [
     '/reading/bookapi/bookshelf/video/update/v1/',
     '/reading/ugc/action/mget/v1/',
     '/reading/user/subscribe/list/v0/',
+    // 演员（UGC 作者）主页资料：user_relation 里带 relation_type（1 无关系 / 2 已关注 / 3 对方关注我 / 4 互关）、
+    // fans_num 粉丝数、recv_digged_count 获赞数。关注态只有带登录态读才准。
+    '/reading/user/profile/get/v1/',
+    // 我关注的用户列表（演员页「关注」之后出现在这里）
+    '/reading/user/follow/more_users/v1/',
+    // 账号级社交关系统计（关注 / 粉丝 / 获赞）
+    '/reading/ugc/follow/get_user_relation/v1/',
+    // 关注 / 取关（UgcApiService.followRxJava）
+    '/reading/ugc/general/follow/v1/',
     '/reading/bookapi/search/uncover_subscribe/v1/',
     '/reading/bookapi/plan/v:version/',
     '/reading/ugc/action/set/v1/',

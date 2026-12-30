@@ -3,7 +3,7 @@ import { fetchCharacter, prefetchDetail, cancelPrefetch } from '../api.js';
 import { SkeletonCharacter } from './Skeletons.jsx';
 import Tip from './Tooltip.jsx';
 import { formatCount, parseTags } from '../seriesMeta.js';
-import { isActorFollowed, toggleActorFollow, onActorFollowChange } from '../actorFollow.js';
+import { isActorFollowed, toggleActorFollow, onActorFollowChange, pushActorFollow, syncActorFollowFromServer } from '../actorFollow.js';
 import { copyText, CopyIcon, CheckIcon } from '../clipboard.jsx';
 import officialVPng from '../assets/official-v.png';
 import registeredPng from '../assets/registered.png';
@@ -19,6 +19,8 @@ export default function CharacterPage({ characterId, onOpen }) {
   const [error, setError] = useState(null);
   const [sortBy, setSortBy] = useState('new'); // 'new' 最新短剧 | 'hot' 最热短剧
   const [followed, setFollowed] = useState(false);
+  // 官方关系读数：真实粉丝数 / 获赞数（拿不到就是 null，页面显示 —）
+  const [relation, setRelation] = useState(null);
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef(null);
 
@@ -44,6 +46,25 @@ export default function CharacterPage({ characterId, onOpen }) {
     setFollowed(isActorFollowed(characterId));
     return onActorFollowChange(() => setFollowed(isActorFollowed(characterId)));
   }, [characterId]);
+
+  // 官方关系校正：拿到红果号后向账号接口确认一次「我到底关注没关注 TA」
+  // （手机 App 里关注/取关过的，回来这里要能对上），顺带取 TA 的真实粉丝数、获赞数
+  useEffect(() => {
+    if (!data?.redId) return;
+    let alive = true;
+    syncActorFollowFromServer({
+      id: data.id,
+      redId: data.redId,
+      name: data.name,
+      avatar: data.avatar,
+      role: data.role,
+    }).then((rel) => {
+      if (alive && rel) setRelation(rel);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [data]);
 
   useEffect(() => () => clearTimeout(copyTimer.current), []);
 
@@ -114,21 +135,24 @@ export default function CharacterPage({ characterId, onOpen }) {
             {/* 姓名行 + 头衔行包成一块：关注按钮绝对定位到这块的右上角，
                 高度恰好等于这两行合并的高度（见 detail.css .ch-follow-btn） */}
             <div className="ch-head-wrap">
-              <Tip label={followed ? '已关注（记录保存在本机）' : '关注该演员（记录保存在本机）'}>
+              <Tip label={followed ? '已关注' : '关注该演员'}>
                 <button
                   type="button"
                   className={'ch-follow-btn' + (followed ? ' ch-follow-btn-on' : '')}
                   aria-pressed={followed}
-                  onClick={() =>
-                    setFollowed(
-                      toggleActorFollow({
-                        id: data.id,
-                        name: data.name,
-                        avatar: data.avatar,
-                        role: data.role,
-                      }),
-                    )
-                  }
+                  onClick={() => {
+                    const actor = {
+                      id: data.id,
+                      name: data.name,
+                      avatar: data.avatar,
+                      role: data.role,
+                      redId: data.redId,
+                    };
+                    // 先按本机台账即时切换（按钮不等网络），再打官方关注接口；
+                    // 接口被风控挡回时保留本机状态，界面不回跳
+                    setFollowed(toggleActorFollow(actor));
+                    pushActorFollow(actor).catch(() => {});
+                  }}
                 >
                   {followed ? '已关注' : '＋ 关注'}
                 </button>
@@ -179,11 +203,11 @@ export default function CharacterPage({ characterId, onOpen }) {
                 <span className="ch-stat-label">关注</span>
               </div>
               <div className="ch-stat">
-                <span className="ch-stat-value">{formatCount(data.fansCount)}</span>
+                <span className="ch-stat-value">{formatCount(relation?.fans ?? data.fansCount)}</span>
                 <span className="ch-stat-label">粉丝</span>
               </div>
               <div className="ch-stat">
-                <span className="ch-stat-value">{formatCount(data.diggedCount)}</span>
+                <span className="ch-stat-value">{formatCount(relation?.digged ?? data.diggedCount)}</span>
                 <span className="ch-stat-label">获赞</span>
               </div>
             </div>
