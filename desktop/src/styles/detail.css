@@ -1052,8 +1052,8 @@ button.dt-hero-tag-link:hover {
   display: flex;
   align-items: center;
   gap: 12px;
-  /* 右侧给关注按钮让位（按钮宽约 96px + 间距） */
-  padding-right: 120px;
+  /* 右侧给关注按钮让位（按钮宽约 88–108px + 间距） */
+  padding-right: 116px;
 }
 
 .ch-name {
@@ -1081,7 +1081,7 @@ button.dt-hero-tag-link:hover {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 4px;
-  padding-right: 120px;
+  padding-right: 116px;
   min-height: 24px;
 }
 
@@ -1302,23 +1302,23 @@ html[data-theme='light'] .dt-bg-img {
   position: relative;
 }
 
-/* 演员页「关注」按钮：贴姓名/头衔两行那块信息区的右上角，高度等于这两行合并高度（≈72px），
-   圆角 10px 的圆角矩形（不是药丸）；配色与站内主按钮一致。 */
+/* 演员页「关注」按钮：贴信息区右上角，与姓名行（44px 行高）齐平的一枚小圆角矩形，
+   不再是撑满两行的高块；配色与站内主按钮一致。 */
 .ch-follow-btn {
   position: absolute;
   top: 0;
   right: 0;
-  height: 72px;
-  min-width: 96px;
-  padding: 0 20px;
+  height: 42px;
+  min-width: 88px;
+  padding: 0 18px;
   border: none;
   border-radius: 10px;
   background: var(--hg-brand);
   color: #fff;
   font-family: 'PingFang SC', sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 72px;
+  line-height: 42px;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.15s ease;

@@ -133,7 +133,7 @@ export default function CharacterPage({ characterId, onOpen }) {
           </div>
           <div className="ch-info">
             {/* 姓名行 + 头衔行包成一块：关注按钮绝对定位到这块的右上角，
-                高度恰好等于这两行合并的高度（见 detail.css .ch-follow-btn） */}
+                尺寸与姓名行齐平（见 detail.css .ch-follow-btn） */}
             <div className="ch-head-wrap">
               <Tip label={followed ? '已关注' : '关注该演员'}>
                 <button

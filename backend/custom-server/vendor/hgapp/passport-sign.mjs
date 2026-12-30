@@ -143,7 +143,7 @@ const ACCOUNT_API_ALLOWLIST = [
     '/reading/user/follow/more_users/v1/',
     // 账号级社交关系统计（关注 / 粉丝 / 获赞）
     '/reading/ugc/follow/get_user_relation/v1/',
-    // 关注 / 取关（UgcApiService.followRxJava）
+    // 关注 / 取关（UgcApiService.followRxJava）：短剧账号固定 101003，留档备查
     '/reading/ugc/general/follow/v1/',
     '/reading/bookapi/search/uncover_subscribe/v1/',
     '/reading/bookapi/plan/v:version/',
