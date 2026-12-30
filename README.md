@@ -177,8 +177,7 @@ HongGuo-PC/
 ├─ docs/
 │  ├─ releases/             按版本归档的发布说明（v1.0.0 / v1.0.1 / v2.0.1）
 │  └─ RELEASE_PROCESS.md    发版执行手册
-├─ .github/workflows/       构建与发布工作流（推 v* 标签 / 手动触发）
-└─ frontend/                早期网页版参考实现
+└─ .github/workflows/       构建与发布工作流（推 v* 标签 / 手动触发）
 ```
 
 ## 技术要点

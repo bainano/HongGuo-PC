@@ -22,7 +22,7 @@
 - 结构：
   - `desktop/`：`main.js`（主进程/IPC/拉起后端）、`preload.js`（`window.hgWin` 安全桥）、`src/`（`App.jsx` 路由状态、`platform.js` 平台判定、`api.js` 后端接口、`components/`、`styles/`）。
   - `backend/`：`custom-server/`（HTTP 与路由）、`server/`（内容引擎适配）、`shared/`（含纯 JS `sm3.mjs`）、`scripts/service-launcher.mjs`（服务守护）。
-  - `frontend/`：早期网页版参考实现；`docs/`：文档与素材。
+  - `docs/`：文档与素材。
 - 运行：
   - 后端 `cd backend; npm install; node scripts/service-launcher.mjs start`（默认端口 8788，占用自增）。
   - 桌面 `cd desktop; npm install; npm run desktop`（会先 `vite build`）；热更新 `npm run dev` + 另开终端 `npm start`。
@@ -107,3 +107,4 @@
 - 2026-12-26 追加第 4 条硬坑「自动化验证窗口不得用原生边框」：用户反馈「AI 会莫名弹出带原生菜单和标题栏的窗口又关掉」，查明是 `Temp\qwenwork\tests\tooltip-preclose\{hover,minimize}-test-main.cjs` 用默认 `new BrowserWindow` 造了可见置顶窗口（原生标题栏 + Electron 默认菜单栏）+ `window-singleton-e2e.js` 真载 `desktop/main.js` 显示真实窗口；两个 harness 已改为 `frame:false` + `Menu.setApplicationMenu(null)` + `skipTaskbar:true`。
 - 2026-12-30 新增「1.5 交互硬规矩」：① **禁止原生 `title`**，悬浮提示统一走 `components/Tooltip.jsx`（个人页卡片/分享链接/播放器标题都已改回 Tip）；② 页面底色与固定导航同用 `--hg-bg`，避免深色下导航条比页面浅一档。
 - 后续对本宪法的调整直接改本文件并在本节追加一行说明（只追加）。
+- 2026-12-30 结构描述去掉 `frontend/`：该目录实为**参考项目（HongGuoTv / `apps/web-pc` 那套，已失效）的 web 编译产物原样拷贝**——100 个哈希命名 bundle、含 CategoryPanel/PlayerModal 等本仓库历史里从未存在过的组件名、Tailwind 原子类、桥接名 `window.hongguotvDesktop`（本项目是 `hgWin`）、按 `apps/web-pc/dist` 托管；本项目无源码可重建、代码与工作流零引用，已删除。桌面构建输出在 `desktop/dist`，后端静态目录为 `apps/web-pc/dist`（`HG_WEB_DIR` 可覆盖）。
