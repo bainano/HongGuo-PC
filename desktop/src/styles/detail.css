@@ -1227,3 +1227,26 @@ button.dt-hero-tag-link:hover {
 html[data-theme='light'] .dt-bg-img {
   opacity: 0.22;
 }
+
+/* 演员页「关注」药丸：与姓名同行，尺寸与「已入驻」徽标等高，不抢姓名 */
+.ch-follow-btn {
+  height: 26px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 13px;
+  background: var(--hg-brand);
+  color: #fff;
+  font-size: 12px;
+  line-height: 26px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+.ch-follow-btn:hover { background: var(--hg-brand-strong); }
+.ch-follow-btn:focus-visible { outline: 2px solid var(--hg-brand-soft); outline-offset: 2px; }
+/* 已关注：从主色退成中性底，避免两个「实心按钮」抢视线 */
+.ch-follow-btn-on {
+  background: rgba(var(--hg-ink), 0.12);
+  color: rgba(var(--hg-ink), 0.62);
+}
+.ch-follow-btn-on:hover { background: rgba(var(--hg-ink), 0.18); }

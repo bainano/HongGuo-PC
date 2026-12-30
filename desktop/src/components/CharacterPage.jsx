@@ -3,6 +3,7 @@ import { fetchCharacter, prefetchDetail, cancelPrefetch } from '../api.js';
 import { SkeletonCharacter } from './Skeletons.jsx';
 import Tip from './Tooltip.jsx';
 import { formatCount, parseTags } from '../seriesMeta.js';
+import { isActorFollowed, toggleActorFollow, onActorFollowChange } from '../actorFollow.js';
 import officialVPng from '../assets/official-v.png';
 import registeredPng from '../assets/registered.png';
 
@@ -16,6 +17,7 @@ export default function CharacterPage({ characterId, onOpen }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [sortBy, setSortBy] = useState('new'); // 'new' 最新短剧 | 'hot' 最热短剧
+  const [followed, setFollowed] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -32,6 +34,12 @@ export default function CharacterPage({ characterId, onOpen }) {
     return () => {
       alive = false;
     };
+  }, [characterId]);
+
+  // 本机关注态：进入页面按演员 id 读一次，并跟随其他窗口/页面的切换实时同步
+  useEffect(() => {
+    setFollowed(isActorFollowed(characterId));
+    return onActorFollowChange(() => setFollowed(isActorFollowed(characterId)));
   }, [characterId]);
 
   if (error) {
@@ -94,6 +102,25 @@ export default function CharacterPage({ characterId, onOpen }) {
                   />
                 </Tip>
               )}
+              <Tip label="关注记录保存在本机（官方暂未开放演员关注接口）">
+                <button
+                  type="button"
+                  className={'ch-follow-btn' + (followed ? ' ch-follow-btn-on' : '')}
+                  aria-pressed={followed}
+                  onClick={() =>
+                    setFollowed(
+                      toggleActorFollow({
+                        id: data.id,
+                        name: data.name,
+                        avatar: data.avatar,
+                        role: data.role,
+                      }),
+                    )
+                  }
+                >
+                  {followed ? '已关注' : '＋ 关注'}
+                </button>
+              </Tip>
             </div>
             {data.role && <div className="ch-role">{data.role}</div>}
             {data.description && <p className="ch-desc">{data.description}</p>}

@@ -1928,3 +1928,33 @@ html.is-mac .pl-titlebar-title {
   }
 }
 
+
+/* 播放页「演员」格的小关注药丸：上提压住头像下沿一点点（允许覆盖头像），刻意做小 */
+.pl-actor-follow {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  margin: -8px 0 3px;
+}
+.pl-follow-pill {
+  height: 17px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 9px;
+  background: var(--hg-brand);
+  color: #fff;
+  font-size: 10px;
+  line-height: 17px;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+.pl-follow-pill:hover { background: var(--hg-brand-strong); }
+.pl-follow-pill:focus-visible { outline: 2px solid var(--hg-brand-soft); outline-offset: 2px; }
+.pl-follow-pill-on {
+  background: rgba(var(--hg-ink), 0.14);
+  color: rgba(var(--hg-ink), 0.66);
+}
+.pl-follow-pill-on:hover { background: rgba(var(--hg-ink), 0.2); }

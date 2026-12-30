@@ -25,6 +25,7 @@ import {
 import { getCachedVideo, prefetchEpisodeCache } from '../videoCache.js';
 import { requireLogin, isLoggedIn, onAuthChange } from '../auth.js';
 import { addPending, listPending, reconcile, onPendingChange } from '../pendingUgc.js';
+import { isActorFollowed, toggleActorFollow, onActorFollowChange } from '../actorFollow.js';
 import Tip from './Tooltip.jsx';
 import { FavoriteSvg, ShareSvg } from './SocialIcons.jsx';
 import Danmaku from './Danmaku.jsx';
@@ -2018,40 +2019,13 @@ export default function PlayerPage({
               {celebrities.length > 0 && (
                 <div className="pl-section">
                   <div className="pl-actors">
-                    {celebrities.slice(0, 8).map((c) => {
-                      // 整块（头像+名字+角色+留白）为唯一点击触发对象；不加任何 hover 视觉效果
-                      const clickable = !!(c.id && onOpenCharacter);
-                      return (
-                        <div
-                          className={'pl-actor' + (clickable ? ' pl-actor-clickable' : '')}
-                          key={c.id || c.name}
-                          onClick={clickable ? () => onOpenCharacter(c.id) : undefined}
-                          role={clickable ? 'button' : undefined}
-                          tabIndex={clickable ? 0 : undefined}
-                          aria-label={clickable ? c.name : undefined}
-                          onKeyDown={
-                            clickable
-                              ? (e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    onOpenCharacter(c.id);
-                                  }
-                                }
-                              : undefined
-                          }
-                        >
-                          <div className="pl-avatar-box">
-                            {c.avatar ? (
-                              <img className="pl-avatar" src={c.avatar} alt={c.name} />
-                            ) : (
-                              <span className="pl-avatar pl-avatar-empty" />
-                            )}
-                          </div>
-                          <div className="pl-actor-name">{c.name}</div>
-                          {c.role && <div className="pl-actor-role">{c.role}</div>}
-                        </div>
-                      );
-                    })}
+                    {celebrities.slice(0, 8).map((c) => (
+                      <PlayerActorCell
+                        key={c.id || c.name}
+                        actor={c}
+                        onOpenCharacter={onOpenCharacter}
+                      />
+                    ))}
                   </div>
                 </div>
               )}
@@ -2281,5 +2255,73 @@ function RecCard({ item, onOpen }) {
         </div>
       )}
     </a>
+  );
+}
+
+// 播放页右侧「演员」格：头像 → 小药丸「＋关注」→ 姓名 → 角色。
+// 药丸刻意做得很小，并上提压在头像下沿之上（允许覆盖头像一小块），目的是一眼能看到、但不抢姓名。
+// 关注是「本机关注」（见 src/actorFollow.js：官方网页端没有演员关注接口），
+// 因此药丸只是本机状态，点击时 stopPropagation，避免连带触发整格的「打开演员页」。
+function PlayerActorCell({ actor, onOpenCharacter }) {
+  const id = String(actor?.id || '');
+  const [followed, setFollowed] = useState(() => (id ? isActorFollowed(id) : false));
+
+  useEffect(() => {
+    if (!id) return undefined;
+    setFollowed(isActorFollowed(id));
+    return onActorFollowChange(() => setFollowed(isActorFollowed(id)));
+  }, [id]);
+
+  const clickable = !!(id && onOpenCharacter);
+  const onToggleFollow = (e) => {
+    e.stopPropagation();
+    if (!id) return;
+    setFollowed(
+      toggleActorFollow({ id, name: actor.name, avatar: actor.avatar, role: actor.role }),
+    );
+  };
+
+  return (
+    <div
+      className={'pl-actor' + (clickable ? ' pl-actor-clickable' : '')}
+      onClick={clickable ? () => onOpenCharacter(id) : undefined}
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      aria-label={clickable ? actor.name : undefined}
+      onKeyDown={
+        clickable
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onOpenCharacter(id);
+              }
+            }
+          : undefined
+      }
+    >
+      <div className="pl-avatar-box">
+        {actor.avatar ? (
+          <img className="pl-avatar" src={actor.avatar} alt={actor.name} />
+        ) : (
+          <span className="pl-avatar pl-avatar-empty" />
+        )}
+      </div>
+      {id && (
+        <div className="pl-actor-follow">
+          <Tip label={followed ? '已关注（本机记录）' : '关注该演员（本机记录）'}>
+            <button
+              type="button"
+              className={'pl-follow-pill' + (followed ? ' pl-follow-pill-on' : '')}
+              aria-pressed={followed}
+              onClick={onToggleFollow}
+            >
+              {followed ? '已关注' : '＋关注'}
+            </button>
+          </Tip>
+        </div>
+      )}
+      <div className="pl-actor-name">{actor.name}</div>
+      {actor.role && <div className="pl-actor-role">{actor.role}</div>}
+    </div>
   );
 }
