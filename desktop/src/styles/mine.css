@@ -133,7 +133,7 @@
   display: block;
 }
 
-/* 收藏 / 点赞：数字在上、文字在下，中间一条短分隔线 */
+/* 关注 / 粉丝 / 获赞：数字在上、文字在下，中间一条短分隔线 */
 .mine-stats {
   display: flex;
   align-items: center;
@@ -146,6 +146,18 @@
   gap: 2px;
   min-width: 52px;
 }
+/* 「关注」是按钮（点开关注列表弹窗）：去掉原生按钮皮，只留和旁边数据项一致的排版 */
+.mine-stat-clickable {
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease-out;
+}
+.mine-stat-clickable:hover .mine-stat-value { color: var(--hg-brand); }
+.mine-stat-clickable:focus-visible { outline: 2px solid var(--hg-brand-soft); outline-offset: 3px; }
 .mine-stat-value {
   font-family: 'Oswald', 'PingFang SC', sans-serif;
   font-size: 22px;
@@ -165,18 +177,130 @@
   background: rgba(var(--hg-ink), 0.16);
 }
 
+/* 刷新按钮：宽度以「刷新中…」这一态为基准固定下来，
+   否则点一下开始刷新（文案变长）按钮会左右跳一下 */
 .mine-refresh {
+  width: 88px;
   height: 32px;
-  padding: 0 16px;
+  padding: 0;
   border: none;
   border-radius: 16px;
   background: rgba(var(--hg-ink), 0.1);
   color: rgba(var(--hg-ink), 0.8);
   font-size: 13px;
+  line-height: 32px;
+  text-align: center;
   cursor: pointer;
 }
 .mine-refresh:hover { background: rgba(var(--hg-ink), 0.16); }
 .mine-refresh:disabled { opacity: 0.5; cursor: default; }
+
+/* 复制/对勾图标（src/clipboard.jsx 的默认类名） */
+.hg-icon-copy,
+.hg-icon-check {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+/* ===== 我的关注弹窗：比通用 .hg-modal 更窄更高，列表自身滚动 ===== */
+.mine-follow-modal {
+  width: 340px;
+  min-height: 56vh;
+  max-height: 74vh;
+  display: flex;
+  flex-direction: column;
+}
+.mine-follow-hint {
+  margin-top: 6px;
+  color: rgba(var(--hg-ink), 0.4);
+  font-size: 12px;
+  line-height: 18px;
+}
+.mine-follow-empty {
+  margin: 24px 0 8px;
+  color: rgba(var(--hg-ink), 0.45);
+  font-size: 13px;
+  text-align: center;
+}
+.mine-follow-list {
+  flex: 1;
+  min-height: 0;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+.mine-follow-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 10px;
+}
+.mine-follow-item:hover { background: rgba(var(--hg-ink), 0.06); }
+.mine-follow-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.mine-follow-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(var(--hg-ink), 0.1);
+  color: rgba(var(--hg-ink), 0.7);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.mine-follow-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.mine-follow-ident { display: flex; flex-direction: column; min-width: 0; }
+.mine-follow-name {
+  font-size: 14px;
+  line-height: 20px;
+  color: rgba(var(--hg-ink), 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mine-follow-role {
+  font-size: 12px;
+  line-height: 16px;
+  color: rgba(var(--hg-ink), 0.42);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mine-follow-un {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: rgba(var(--hg-ink), 0.4);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.mine-follow-un:hover { color: rgba(var(--hg-ink), 0.85); background: rgba(var(--hg-ink), 0.1); }
+.mine-follow-un svg { width: 12px; height: 12px; display: block; }
 
 /* 三个页签：普通 tab，无下划线无分隔线，选中纯白高亮；字号对齐演员页 tab（20px） */
 .mine-tabs {

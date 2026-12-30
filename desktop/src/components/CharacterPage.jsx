@@ -1,15 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchCharacter, prefetchDetail, cancelPrefetch } from '../api.js';
 import { SkeletonCharacter } from './Skeletons.jsx';
 import Tip from './Tooltip.jsx';
 import { formatCount, parseTags } from '../seriesMeta.js';
 import { isActorFollowed, toggleActorFollow, onActorFollowChange } from '../actorFollow.js';
+import { copyText, CopyIcon, CheckIcon } from '../clipboard.jsx';
 import officialVPng from '../assets/official-v.png';
 import registeredPng from '../assets/registered.png';
 
 // 演员详情页（对照原站 character 页结构）：
-//   顶部 hero：圆形头像（右下角蓝V认证标识）+ 姓名（旁“已入驻”标识）+ 角色 + 简介
-//             + 关注/粉丝/获赞
+//   顶部 hero：圆形头像（右下角蓝V认证标识）+ 姓名（旁“已入驻”标识）+ 头衔胶囊 + 红果号
+//             + 简介 + 关注/粉丝/获赞；关注按钮贴信息区右上角，竖向覆盖姓名行 + 头衔行
 //   下方：最新短剧 / 最热短剧 tabs + 短剧网格（5 列）
 // onOpen(seriesId)：点击短剧卡片 → 切换到该剧详情。
 
@@ -18,6 +19,8 @@ export default function CharacterPage({ characterId, onOpen }) {
   const [error, setError] = useState(null);
   const [sortBy, setSortBy] = useState('new'); // 'new' 最新短剧 | 'hot' 最热短剧
   const [followed, setFollowed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef(null);
 
   useEffect(() => {
     let alive = true;
@@ -41,6 +44,19 @@ export default function CharacterPage({ characterId, onOpen }) {
     setFollowed(isActorFollowed(characterId));
     return onActorFollowChange(() => setFollowed(isActorFollowed(characterId)));
   }, [characterId]);
+
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+
+  // 复制演员红果号：与个人页的复制按钮同一套写入与「已复制」反馈
+  const redId = String(data?.redId || '');
+  const copyRedId = useCallback(async () => {
+    if (!redId) return;
+    const ok = await copyText(redId);
+    if (!ok) return;
+    setCopied(true);
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(false), 1600);
+  }, [redId]);
 
   if (error) {
     return (
@@ -66,6 +82,11 @@ export default function CharacterPage({ characterId, onOpen }) {
     sortBy === 'hot'
       ? [...items].sort((a, b) => (b.heatScore || 0) - (a.heatScore || 0))
       : [...items].sort((a, b) => (b.createTime || 0) - (a.createTime || 0));
+  // 第二行头衔胶囊：优先用后端拆好的 tags（女演员 / 男演员 / 虚拟人物…），
+  // 老数据只有空格拼接的 role 时按空格再拆一次，保证每个头衔都单独成胶囊。
+  const tags = Array.isArray(data.tags) && data.tags.length
+    ? data.tags
+    : String(data.role || '').split(/\s+/).filter(Boolean);
 
   return (
     <main className="ch-page">
@@ -90,19 +111,10 @@ export default function CharacterPage({ characterId, onOpen }) {
             )}
           </div>
           <div className="ch-info">
-            <div className="ch-name-row">
-              <h1 className="ch-name">{data.name}</h1>
-              {data.hasRegistered && (
-                <Tip label="已入驻">
-                  <img
-                    className="ch-registered"
-                    src={registeredPng}
-                    alt="已入驻"
-                    draggable="false"
-                  />
-                </Tip>
-              )}
-              <Tip label="关注记录保存在本机（官方暂未开放演员关注接口）">
+            {/* 姓名行 + 头衔行包成一块：关注按钮绝对定位到这块的右上角，
+                高度恰好等于这两行合并的高度（见 detail.css .ch-follow-btn） */}
+            <div className="ch-head-wrap">
+              <Tip label={followed ? '已关注（记录保存在本机）' : '关注该演员（记录保存在本机）'}>
                 <button
                   type="button"
                   className={'ch-follow-btn' + (followed ? ' ch-follow-btn-on' : '')}
@@ -121,8 +133,45 @@ export default function CharacterPage({ characterId, onOpen }) {
                   {followed ? '已关注' : '＋ 关注'}
                 </button>
               </Tip>
+
+              <div className="ch-name-row">
+                <h1 className="ch-name">{data.name}</h1>
+                {data.hasRegistered && (
+                  <Tip label="已入驻">
+                    <img
+                      className="ch-registered"
+                      src={registeredPng}
+                      alt="已入驻"
+                      draggable="false"
+                    />
+                  </Tip>
+                )}
+              </div>
+
+              {/* 第二行：头衔胶囊 + 红果号（可复制） */}
+              <div className="ch-meta-row">
+                {tags.map((t, i) => (
+                  <span className="hg-tag hg-tag--card ch-tag" key={`${t}-${i}`}>{t}</span>
+                ))}
+                {redId && (
+                  <span className="ch-redid">
+                    <span className="ch-redid-label">红果号</span>
+                    <span className="ch-redid-value">{redId}</span>
+                    <Tip label={copied ? '已复制' : '复制红果号'}>
+                      <button
+                        type="button"
+                        className={'ch-redid-copy' + (copied ? ' ch-redid-copy-done' : '')}
+                        onClick={copyRedId}
+                        aria-label="复制红果号"
+                      >
+                        {copied ? <CheckIcon /> : <CopyIcon />}
+                      </button>
+                    </Tip>
+                  </span>
+                )}
+              </div>
             </div>
-            {data.role && <div className="ch-role">{data.role}</div>}
+
             {data.description && <p className="ch-desc">{data.description}</p>}
             <div className="ch-stats">
               <div className="ch-stat">

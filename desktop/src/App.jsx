@@ -702,6 +702,7 @@ function MainApp() {
           tab={mineTab}
           onTabChange={(t) => replaceEntry({ view: 'mine', mineTab: t })}
           onOpen={(id) => onNavigate('detail', id)}
+          onOpenActor={(id) => onNavigate('character', id)}
         />
       ) : view === 'home' ? (
         <main className="content">

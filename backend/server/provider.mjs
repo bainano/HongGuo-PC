@@ -1363,11 +1363,20 @@ export const provider = {
         };
       })
       .filter((r) => /^\d+$/.test(r.id) && r.title);
+    const subtitle = Array.isArray(userInfo.subtitle_list)
+      ? userInfo.subtitle_list.map((t) => String(t || '').trim()).filter(Boolean)
+      : [];
     return {
       id: String(page.person_id || userInfo.person_id || userInfo.actor_id || id),
       name: String(userInfo.user_name || ''),
       avatar: String(userInfo.user_avatar || ''),
-      role: Array.isArray(userInfo.subtitle_list) ? userInfo.subtitle_list.join(' ') : '',
+      // tags 是主页头衔（女演员 / 男演员 / 虚拟人物…），前端按胶囊逐个展示；
+      // role 保留空格拼接的字符串，兼容旧调用方
+      tags: subtitle,
+      role: subtitle.join(' '),
+      // 红果号：演员主页的「红果号」= person 的 user_id（12 位，与读者侧的 biz_user_id 同体系），
+      // 不是 person_id（那是 /character/{id} 的页面 id）。
+      redId: String(userInfo.user_id || ''),
       description: String(userInfo.description || ''),
       gender: Number(userInfo.gender) || 0,
       isBlueVip: Boolean(userInfo.is_blue_vip),

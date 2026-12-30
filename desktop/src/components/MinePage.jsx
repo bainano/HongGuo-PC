@@ -6,7 +6,9 @@ import {
   fetchAccountOverview,
 } from '../api.js';
 import { getAuthState, onAuthChange, openLoginModal } from '../auth.js';
+import { listFollowedActors, toggleActorFollow, onActorFollowChange } from '../actorFollow.js';
 import { formatCount } from '../seriesMeta.js';
+import { copyText, CopyIcon, CheckIcon } from '../clipboard.jsx';
 import AppleLoader from './AppleLoader.jsx';
 import Tip from './Tooltip.jsx';
 
@@ -34,34 +36,8 @@ function pickId(row) {
   return String(row.seriesId || row.bookId || '');
 }
 
-// 复制图标（同形两层纸），复制成功后换成对勾
-function CopyIcon({ className }) {
-  return (
-    <svg className={className || 'mine-icon-copy'} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect x="5.6" y="5.6" width="8" height="8" rx="1.6" stroke="currentColor" strokeWidth="1.2" />
-      <path
-        d="M10.4 5.6V4a1.6 1.6 0 0 0-1.6-1.6H4A1.6 1.6 0 0 0 2.4 4v4.8A1.6 1.6 0 0 0 4 10.4h1.6"
-        stroke="currentColor"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
+// 复制图标 / 对勾图标已抽到 src/clipboard.jsx（演员页红果号也复用它），这里不再本地定义
 
-function CheckIcon({ className }) {
-  return (
-    <svg className={className || 'mine-icon-check'} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M3.2 8.4l3.2 3.2 6.4-6.8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 function MineCard({ row, tab, onOpen }) {
   const id = pickId(row);
@@ -100,12 +76,94 @@ function MineCard({ row, tab, onOpen }) {
   );
 }
 
-export default function MinePage({ tab = 'favorites', onTabChange, onOpen }) {
+// 关注列表弹窗：本机已关注的演员（数据与演员页/播放页的关注共用 actorFollow 台账）。
+// 视觉沿用全局 .hg-modal（无投影、1px 边框），这里把它收窄、拉高，列表内部滚动。
+function FollowListModal({ items, onClose, onOpenActor, onUnfollow }) {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="hg-modal-mask" onClick={onClose}>
+      <div
+        className="hg-modal mine-follow-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="我的关注"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="hg-modal-title">我的关注</h2>
+        <p className="mine-follow-hint">关注记录保存在本机（官方暂未开放演员关注接口）</p>
+        {items.length === 0 ? (
+          <p className="mine-follow-empty">还没有关注演员，去演员页点关注试试</p>
+        ) : (
+          <ul className="mine-follow-list">
+            {items.map((a) => (
+              <li className="mine-follow-item" key={a.id}>
+                <button
+                  type="button"
+                  className="mine-follow-open"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenActor) onOpenActor(a.id);
+                  }}
+                >
+                  <span className="mine-follow-avatar">
+                    {a.avatar ? (
+                      <img src={a.avatar} alt="" referrerPolicy="no-referrer" loading="lazy" />
+                    ) : (
+                      String(a.name || '演').slice(0, 1)
+                    )}
+                  </span>
+                  <span className="mine-follow-ident">
+                    <span className="mine-follow-name">{a.name || '未命名演员'}</span>
+                    {a.role && <span className="mine-follow-role">{a.role}</span>}
+                  </span>
+                </button>
+                <Tip label="取消关注">
+                  <button
+                    type="button"
+                    className="mine-follow-un"
+                    aria-label={`取消关注${a.name || ''}`}
+                    onClick={() => onUnfollow(a)}
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path
+                        d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </button>
+                </Tip>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="hg-modal-actions">
+          <button type="button" className="hg-modal-btn" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function MinePage({ tab = 'favorites', onTabChange, onOpen, onOpenActor }) {
   const [auth, setAuth] = useState(getAuthState);
   const [overview, setOverview] = useState(null);
   const [state, setState] = useState({ items: [], total: 0, loading: true, error: null });
   const [tick, setTick] = useState(0);
   const [copied, setCopied] = useState(false);
+  // 本机已关注的演员（与演员页/播放页共用 actorFollow 台账）
+  const [follows, setFollows] = useState(listFollowedActors);
+  const [followsOpen, setFollowsOpen] = useState(false);
   const copyTimer = useRef(null);
   // 「刷新」按钮专用标记：记下需要绕过缓存的那一轮 tick，
   // 概览与页签列表两个 effect 同属一轮，必须都读到同一个 fresh，不能各读一次 ref。
@@ -113,6 +171,12 @@ export default function MinePage({ tab = 'favorites', onTabChange, onOpen }) {
 
   useEffect(() => onAuthChange(setAuth), []);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
+  // 关注列表跟随演员页/播放页的切换实时刷新（同一窗口内用自定义事件，跨窗口用 storage 事件）
+  useEffect(() => onActorFollowChange(() => setFollows(listFollowedActors())), []);
+  // 登录/退出后 owner 变了，已关注列表要按新账号重读一次
+  useEffect(() => {
+    setFollows(listFollowedActors());
+  }, [auth.loggedIn]);
 
   useEffect(() => {
     if (!auth.loggedIn) {
@@ -172,33 +236,10 @@ export default function MinePage({ tab = 'favorites', onTabChange, onOpen }) {
   // 不要用 auth.user.id —— 那是抖音 passport uid，和手机上显示的红果号不是一个号。
   const userId = String(overview?.redId || '');
 
-  // 复制红果号：优先走主进程剪贴板桥，再退回 navigator.clipboard / execCommand
+  // 复制红果号：写入顺序（主进程桥 / navigator.clipboard / execCommand）见 src/clipboard.jsx
   const copyUserId = useCallback(async () => {
     if (!userId) return;
-    let ok = false;
-    try {
-      if (window.hgWin && window.hgWin.writeClipboard) {
-        await window.hgWin.writeClipboard(userId);
-        ok = true;
-      }
-    } catch (_) {}
-    if (!ok) {
-      try {
-        await navigator.clipboard.writeText(userId);
-        ok = true;
-      } catch (_) {
-        try {
-          const ta = document.createElement('textarea');
-          ta.value = userId;
-          ta.style.position = 'fixed';
-          ta.style.opacity = '0';
-          document.body.appendChild(ta);
-          ta.select();
-          ok = document.execCommand('copy');
-          ta.remove();
-        } catch (_) {}
-      }
-    }
+    const ok = await copyText(userId);
     if (!ok) return;
     setCopied(true);
     clearTimeout(copyTimer.current);
@@ -253,19 +294,32 @@ export default function MinePage({ tab = 'favorites', onTabChange, onOpen }) {
           </div>
         </div>
 
+        {/* 关注 / 粉丝 / 获赞：「关注」可点开关注列表弹窗 */}
         <div className="mine-stats">
+          <Tip label="查看我关注的演员">
+            <button
+              type="button"
+              className="mine-stat mine-stat-clickable"
+              onClick={() => setFollowsOpen(true)}
+              aria-haspopup="dialog"
+            >
+              <span className="mine-stat-value">{formatCount(follows.length)}</span>
+              <span className="mine-stat-label">关注</span>
+            </button>
+          </Tip>
+          <span className="mine-stat-divider" aria-hidden="true" />
           <div className="mine-stat">
             <span className="mine-stat-value">
-              {overview?.favoriteCount != null ? formatCount(overview.favoriteCount) : '—'}
+              {overview?.fansCount != null ? formatCount(overview.fansCount) : '—'}
             </span>
-            <span className="mine-stat-label">收藏</span>
+            <span className="mine-stat-label">粉丝</span>
           </div>
           <span className="mine-stat-divider" aria-hidden="true" />
           <div className="mine-stat">
             <span className="mine-stat-value">
-              {overview?.likeCount != null ? formatCount(overview.likeCount) : '—'}
+              {overview?.diggedCount != null ? formatCount(overview.diggedCount) : '—'}
             </span>
-            <span className="mine-stat-label">点赞</span>
+            <span className="mine-stat-label">获赞</span>
           </div>
         </div>
 
@@ -309,6 +363,17 @@ export default function MinePage({ tab = 'favorites', onTabChange, onOpen }) {
             <MineCard key={`${tab}-${pickId(row)}-${row.vid || ''}`} row={row} tab={tab} onOpen={onOpen} />
           ))}
         </div>
+      )}
+      {followsOpen && (
+        <FollowListModal
+          items={follows}
+          onClose={() => setFollowsOpen(false)}
+          onOpenActor={onOpenActor}
+          onUnfollow={(a) => {
+            toggleActorFollow(a);
+            setFollows(listFollowedActors());
+          }}
+        />
       )}
     </main>
   );

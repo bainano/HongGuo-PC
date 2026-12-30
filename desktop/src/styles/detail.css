@@ -1039,6 +1039,8 @@ button.dt-hero-tag-link:hover {
 }
 
 .ch-info {
+  position: relative; /* 关注按钮绝对定位到信息区右上角 */
+  flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1050,6 +1052,8 @@ button.dt-hero-tag-link:hover {
   display: flex;
   align-items: center;
   gap: 12px;
+  /* 右侧给关注按钮让位（按钮宽约 96px + 间距） */
+  padding-right: 120px;
 }
 
 .ch-name {
@@ -1070,13 +1074,78 @@ button.dt-hero-tag-link:hover {
   pointer-events: none;
 }
 
-.ch-role {
+/* 第二行：头衔胶囊（女演员 / 男演员 / 虚拟人物…）+ 红果号 */
+.ch-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 4px;
+  padding-right: 120px;
+  min-height: 24px;
+}
+
+/* 头衔胶囊：复用卡片档 hg-tag（25px 高），演员页里对齐 24px 行高 */
+.ch-tag {
+  margin-right: 0;
+  height: 24px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  line-height: 18px;
+  opacity: 1;
+  color: rgba(var(--hg-ink), 0.62);
+}
+
+/* 红果号：标签 + 号码 + 复制按钮，规格对齐个人页 .mine-id-row */
+.ch-redid {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ch-redid-label {
+  font-size: 12px;
+  line-height: 18px;
   color: rgba(var(--hg-ink), 0.4);
-  font-family: 'PingFang SC', sans-serif;
-  font-size: 16px;
-  font-weight: 400;
-  line-height: 24px;
+  flex-shrink: 0;
+}
+.ch-redid-value {
+  font-family: 'Oswald', 'PingFang SC', sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.02em;
+  color: rgba(var(--hg-ink), 0.66);
+  white-space: nowrap;
+}
+.ch-redid-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: rgba(var(--hg-ink), 0.45);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease-out, background 0.15s ease-out;
+}
+.ch-redid-copy:hover {
+  color: rgba(var(--hg-ink), 0.9);
+  background: rgba(var(--hg-ink), 0.1);
+}
+.ch-redid-copy-done,
+.ch-redid-copy-done:hover {
+  color: var(--hg-brand);
+  background: none;
+}
+.ch-redid-copy .hg-icon-copy,
+.ch-redid-copy .hg-icon-check {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 
 .ch-desc {
@@ -1228,16 +1297,28 @@ html[data-theme='light'] .dt-bg-img {
   opacity: 0.22;
 }
 
-/* 演员页「关注」药丸：与姓名同行，尺寸与「已入驻」徽标等高，不抢姓名 */
+/* 姓名行 + 头衔行这一块：关注按钮相对它定位（高度=44+28=72） */
+.ch-head-wrap {
+  position: relative;
+}
+
+/* 演员页「关注」按钮：贴姓名/头衔两行那块信息区的右上角，高度等于这两行合并高度（≈72px），
+   圆角 10px 的圆角矩形（不是药丸）；配色与站内主按钮一致。 */
 .ch-follow-btn {
-  height: 26px;
-  padding: 0 14px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 72px;
+  min-width: 96px;
+  padding: 0 20px;
   border: none;
-  border-radius: 13px;
+  border-radius: 10px;
   background: var(--hg-brand);
   color: #fff;
-  font-size: 12px;
-  line-height: 26px;
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 72px;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.15s ease;
