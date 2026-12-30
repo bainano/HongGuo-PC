@@ -204,7 +204,11 @@ HongGuo-PC/
 
 ## 许可证
 
-本项目采用 **GPL-3.0**（见 [LICENSE](LICENSE)）。
+本项目采用 **GPL-3.0**（许可证正文见 [LICENSE](LICENSE)，版权与第三方来源见 [NOTICE](NOTICE)）。
+
+> GPL-3.0 的官方文本没有 `[year] [fullname]` 占位符（只有 MIT / BSD / Apache 那类模板才有，
+> 所以 GitHub「选择许可证」不会自动填作者）。本项目的版权声明按 GPL 附录的推荐做法写在 `NOTICE`：
+> `Copyright (C) 2026 bainano (https://github.com/bainano)`。
 
 原因：内容引擎 `backend/**/vendor/hongguo.cjs` 源自 GPL-3.0 授权的第三方项目
 （见 `backend/server/vendor/NOTICE.md`，许可证原文见同目录 `LICENSE.drpys`），

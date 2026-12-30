@@ -1,0 +1,40 @@
+HongGuo-PC · 红果短剧 PC 客户端
+Copyright (C) 2026 bainano (https://github.com/bainano)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+The full license text is the unmodified GPL-3.0 in `LICENSE`.
+
+---
+
+## 为什么单列这份文件
+
+GPL-3.0 的官方文本里**没有** `Copyright (C) [year] [fullname]` 这类占位符
+（只有 MIT / BSD / Apache-2.0 那种模板才会有，所以 GitHub 的「选择许可证」只对它们
+自动填作者信息）。GPL 官方文档《How to Apply These Terms to Your New Programs》
+的做法是：**许可证正文保持原样不动，把版权与免责声明单独写在项目里**——即本文件。
+
+本项目自研部分（`desktop/`、`backend/custom-server/`、`backend/server/` 的适配层、
+`backend/shared/` 等）版权归上述作者所有，按 GPL-3.0 授权。
+
+## 第三方组件与来源
+
+| 组件 | 位置 | 许可证 | 来源 |
+| --- | --- | --- | --- |
+| 内容引擎 `hongguo.cjs` | `backend/server/vendor/` | GPL-3.0 | https://github.com/woshishiq1/drpys（详见该目录 `NOTICE.md`） |
+| TV 骨架 `@react-native-tvos/template-tv` 0.81.0-0 | 参考来源 | MIT | 同上 `NOTICE.md` |
+| `openhongguo` npm 包 | `backend/` 依赖 | Apache-2.0 | npm registry |
+| Electron / React / Node.js 等运行时依赖 | 打包产物 | 各自许可证 | 随包 `node_modules` 内 LICENSE |
+
+分发本项目的二进制（安装包 / 便携版）时，请一并保留本文件与上述第三方许可证。
