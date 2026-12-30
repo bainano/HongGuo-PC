@@ -3,7 +3,7 @@ import { fetchCharacter, prefetchDetail, cancelPrefetch } from '../api.js';
 import { SkeletonCharacter } from './Skeletons.jsx';
 import Tip from './Tooltip.jsx';
 import { formatCount, parseTags } from '../seriesMeta.js';
-import { isActorFollowed, toggleActorFollow, onActorFollowChange, pushActorFollow, syncActorFollowFromServer } from '../actorFollow.js';
+import { fetchActorRelation } from '../actorRelation.js';
 import { copyText, CopyIcon, CheckIcon } from '../clipboard.jsx';
 import officialVPng from '../assets/official-v.png';
 import registeredPng from '../assets/registered.png';
@@ -18,7 +18,6 @@ export default function CharacterPage({ characterId, onOpen }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [sortBy, setSortBy] = useState('new'); // 'new' 最新短剧 | 'hot' 最热短剧
-  const [followed, setFollowed] = useState(false);
   // 官方关系读数：真实粉丝数 / 获赞数（拿不到就是 null，页面显示 —）
   const [relation, setRelation] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -41,24 +40,11 @@ export default function CharacterPage({ characterId, onOpen }) {
     };
   }, [characterId]);
 
-  // 本机关注态：进入页面按演员 id 读一次，并跟随其他窗口/页面的切换实时同步
+  // 官方关系读数：拿到红果号后查一次 TA 的真实粉丝数、获赞数（只读，不做关注/取关）
   useEffect(() => {
-    setFollowed(isActorFollowed(characterId));
-    return onActorFollowChange(() => setFollowed(isActorFollowed(characterId)));
-  }, [characterId]);
-
-  // 官方关系校正：拿到红果号后向账号接口确认一次「我到底关注没关注 TA」
-  // （手机 App 里关注/取关过的，回来这里要能对上），顺带取 TA 的真实粉丝数、获赞数
-  useEffect(() => {
-    if (!data?.redId) return;
+    if (!data?.redId) return undefined;
     let alive = true;
-    syncActorFollowFromServer({
-      id: data.id,
-      redId: data.redId,
-      name: data.name,
-      avatar: data.avatar,
-      role: data.role,
-    }).then((rel) => {
+    fetchActorRelation(data.redId).then((rel) => {
       if (alive && rel) setRelation(rel);
     });
     return () => {
@@ -132,32 +118,8 @@ export default function CharacterPage({ characterId, onOpen }) {
             )}
           </div>
           <div className="ch-info">
-            {/* 姓名行 + 头衔行包成一块：关注按钮绝对定位到这块的右上角，
-                尺寸与姓名行齐平（见 detail.css .ch-follow-btn） */}
+            {/* 姓名行 + 头衔行包成一块（关注写入被官方挡死，页面上不再有关注按钮） */}
             <div className="ch-head-wrap">
-              <Tip label={followed ? '已关注' : '关注该演员'}>
-                <button
-                  type="button"
-                  className={'ch-follow-btn' + (followed ? ' ch-follow-btn-on' : '')}
-                  aria-pressed={followed}
-                  onClick={() => {
-                    const actor = {
-                      id: data.id,
-                      name: data.name,
-                      avatar: data.avatar,
-                      role: data.role,
-                      redId: data.redId,
-                    };
-                    // 先按本机台账即时切换（按钮不等网络），再打官方关注接口；
-                    // 接口被风控挡回时保留本机状态，界面不回跳
-                    setFollowed(toggleActorFollow(actor));
-                    pushActorFollow(actor).catch(() => {});
-                  }}
-                >
-                  {followed ? '已关注' : '＋ 关注'}
-                </button>
-              </Tip>
-
               <div className="ch-name-row">
                 <h1 className="ch-name">{data.name}</h1>
                 {data.hasRegistered && (

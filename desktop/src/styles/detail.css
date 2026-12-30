@@ -1052,8 +1052,6 @@ button.dt-hero-tag-link:hover {
   display: flex;
   align-items: center;
   gap: 12px;
-  /* 右侧给关注按钮让位（按钮宽约 88–108px + 间距） */
-  padding-right: 116px;
 }
 
 .ch-name {
@@ -1081,7 +1079,6 @@ button.dt-hero-tag-link:hover {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 4px;
-  padding-right: 116px;
   min-height: 24px;
 }
 
@@ -1297,37 +1294,7 @@ html[data-theme='light'] .dt-bg-img {
   opacity: 0.22;
 }
 
-/* 姓名行 + 头衔行这一块：关注按钮相对它定位（高度=44+28=72） */
+/* 姓名行 + 头衔行这一块（关注按钮已移除，容器保留给后续右上角元素定位用） */
 .ch-head-wrap {
   position: relative;
 }
-
-/* 演员页「关注」按钮：贴信息区右上角，与姓名行（44px 行高）齐平的一枚小圆角矩形，
-   不再是撑满两行的高块；配色与站内主按钮一致。 */
-.ch-follow-btn {
-  position: absolute;
-  top: 0;
-  right: 0;
-  height: 42px;
-  min-width: 88px;
-  padding: 0 18px;
-  border: none;
-  border-radius: 10px;
-  background: var(--hg-brand);
-  color: #fff;
-  font-family: 'PingFang SC', sans-serif;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 42px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.15s ease;
-}
-.ch-follow-btn:hover { background: var(--hg-brand-strong); }
-.ch-follow-btn:focus-visible { outline: 2px solid var(--hg-brand-soft); outline-offset: 2px; }
-/* 已关注：从主色退成中性底，避免两个「实心按钮」抢视线 */
-.ch-follow-btn-on {
-  background: rgba(var(--hg-ink), 0.12);
-  color: rgba(var(--hg-ink), 0.62);
-}
-.ch-follow-btn-on:hover { background: rgba(var(--hg-ink), 0.18); }

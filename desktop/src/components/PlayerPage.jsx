@@ -25,7 +25,6 @@ import {
 import { getCachedVideo, prefetchEpisodeCache } from '../videoCache.js';
 import { requireLogin, isLoggedIn, onAuthChange } from '../auth.js';
 import { addPending, listPending, reconcile, onPendingChange } from '../pendingUgc.js';
-import { isActorFollowed, toggleActorFollow, onActorFollowChange } from '../actorFollow.js';
 import Tip from './Tooltip.jsx';
 import { FavoriteSvg, ShareSvg } from './SocialIcons.jsx';
 import Danmaku from './Danmaku.jsx';
@@ -2258,28 +2257,12 @@ function RecCard({ item, onOpen }) {
   );
 }
 
-// 播放页右侧「演员」格：头像 → 小药丸「＋关注」→ 姓名 → 角色。
-// 药丸刻意做得很小，并上提压在头像下沿之上（允许覆盖头像一小块），目的是一眼能看到、但不抢姓名。
-// 关注是「本机关注」（见 src/actorFollow.js：官方网页端没有演员关注接口），
-// 因此药丸只是本机状态，点击时 stopPropagation，避免连带触发整格的「打开演员页」。
+// 播放页右侧「演员」格：头像 → 姓名 → 角色。
+// （原「＋关注」小药丸已移除：官方演员关注写入被账号级风控挡死，页面不再提供关注操作。）
 function PlayerActorCell({ actor, onOpenCharacter }) {
   const id = String(actor?.id || '');
-  const [followed, setFollowed] = useState(() => (id ? isActorFollowed(id) : false));
-
-  useEffect(() => {
-    if (!id) return undefined;
-    setFollowed(isActorFollowed(id));
-    return onActorFollowChange(() => setFollowed(isActorFollowed(id)));
-  }, [id]);
 
   const clickable = !!(id && onOpenCharacter);
-  const onToggleFollow = (e) => {
-    e.stopPropagation();
-    if (!id) return;
-    setFollowed(
-      toggleActorFollow({ id, name: actor.name, avatar: actor.avatar, role: actor.role }),
-    );
-  };
 
   return (
     <div
@@ -2306,20 +2289,6 @@ function PlayerActorCell({ actor, onOpenCharacter }) {
           <span className="pl-avatar pl-avatar-empty" />
         )}
       </div>
-      {id && (
-        <div className="pl-actor-follow">
-          <Tip label={followed ? '已关注（本机记录）' : '关注该演员（本机记录）'}>
-            <button
-              type="button"
-              className={'pl-follow-pill' + (followed ? ' pl-follow-pill-on' : '')}
-              aria-pressed={followed}
-              onClick={onToggleFollow}
-            >
-              {followed ? '已关注' : '＋关注'}
-            </button>
-          </Tip>
-        </div>
-      )}
       <div className="pl-actor-name">{actor.name}</div>
       {actor.role && <div className="pl-actor-role">{actor.role}</div>}
     </div>
