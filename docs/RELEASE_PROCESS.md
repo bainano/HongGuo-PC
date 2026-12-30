@@ -122,6 +122,9 @@ req.add_header('Authorization', 'Bearer ' + TOKEN)
   3. 新增发布说明：复制 `docs/releases/TEMPLATE.md` 为 `docs/releases/v<新版本>.md`（例如 `v1.0.1.md`），
      填写版本定位、系统支持范围、下载表（7 个资产）、新增/修复/变更、已知问题、免责声明（模板见第 5 节）
   4. 本地验证前端可构建：`cd desktop && npx vite build`（退出码 0）
+  5. 同步根 `README.md`：版本状态说明、功能清单、下载表（含平台前缀）、系统支持范围，
+     以及**顶部版本徽章的静态文案**（仓库是私有的，shields.io 读不到 GitHub API，
+     版本徽章写死在 `img.shields.io/badge/版本-vX.Y.Z…`，每次发版要手改）
 - **输出**：工作区改动就绪
 - **判据**：`git status` 有预期改动；`vite build` 成功
 
