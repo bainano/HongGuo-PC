@@ -6,7 +6,7 @@
 
 <p><b>好看的短剧尽在红果短剧</b></p>
 
-<p>红果短剧的 PC 桌面客户端：Windows 与 macOS 原生窗口，内置本地内容服务，打开即用，无需配置。</p>
+<p>红果短剧的 PC 桌面客户端：Windows 与 macOS 跨平台，内置本地内容服务，打开即用，无需配置。</p>
 
 <p>
   <a href="https://github.com/bainano/HongGuo-PC/releases"><img alt="版本" src="https://img.shields.io/github/v/release/bainano/HongGuo-PC?include_prereleases&amp;style=flat-square&amp;label=%E7%89%88%E6%9C%AC&amp;color=FF6A2B"></a>
