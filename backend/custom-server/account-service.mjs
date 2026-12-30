@@ -191,7 +191,7 @@ export function createAccountService({ authService, dataDir, log = console.log }
   }
 
   // 评论接口族（api5-normal-sinfonlineb）：独立签名，body 参与 X-Gorgon/X-Argus
-  async function commentCall(path, payload) {
+  async function commentCall(path, payload, { extraHeaders = null } = {}) {
     const identity = await identityOf();
     const body = Buffer.from(JSON.stringify(payload));
     const stampMs = Date.now();
@@ -210,6 +210,7 @@ export function createAccountService({ authService, dataDir, log = console.log }
       "server-channel": "18",
       "X-SS-DP": "8662",
       "X-SS-STUB": commentSign.md5(body).toString("hex").toUpperCase(),
+      ...(extraHeaders || {}),
       Cookie: await cookieHeader(),
     };
     const res = await fetch(`https://${COMMENT_HOST}${path}?${query}`, {
@@ -607,13 +608,30 @@ export function createAccountService({ authService, dataDir, log = console.log }
     if (!id) {
       throw new AccountError("演员红果号无效", { code: "ACCOUNT_INPUT", status: 400 });
     }
-    await commentCall("/novel/commentapi/comment/do_action/v1/", {
-      object_id: id,
-      object_type: 1,
-      action_type: follow ? 25 : 26,
-      aid: 8662,
-      business_param: {},
-    });
+    // 参数形态照 81199000/GuoDuo 与 jackotom/hongguo-drama
+    // （scripts/sdk-playback/vendor/phone_account/phone_author_follow.py）的实证实现：
+    // business_param.shark_param 是风控侧要求的页面上下文，缺了必被挡；X-Reading-Request 是 App 侧每请求必带的读请求号
+    await commentCall(
+      "/novel/commentapi/comment/do_action/v1/",
+      {
+        object_id: id,
+        object_type: 1,
+        action_type: follow ? 25 : 26,
+        aid: 8662,
+        business_param: {
+          shark_param: {
+            enter_from: "ShortSeriesDetailActivity",
+            previous_page: "MainFragmentActivity",
+            page_list: "MainFragmentActivity,ShortSeriesDetailActivity",
+          },
+        },
+      },
+      {
+        extraHeaders: {
+          "X-Reading-Request": `${Date.now()}-${100000000 + Math.floor(Math.random() * 900000000)}`,
+        },
+      },
+    );
     invalidateList("followed-actors");
     // 写接口对「被风控拦下但仍回 0」的情况不可信，一律回读关系确认
     try {
