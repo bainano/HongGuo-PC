@@ -1120,6 +1120,10 @@ const server = http.createServer(async (req, res) => {
 
     // 7.2 红果分享短链解析 (GET /api/resolve-share?url=...)
     // 短链（novelquickapp.com/s/{code}）不含 video_id，跟随重定向到完整分享页后解析 video_id/vid
+    // 另有两类分享页：
+    //   · video-animation-share：video_id 就是剧集 id，直接可用；
+    //   · video-pugc-share：分享的是「创作者单条视频」，video_id 是 pugc 视频 id，不是剧集 id
+    //     （拿它请求详情接口会 500），此时回退到「分享页 title → 按剧名检索」找真正的剧集。
     if (pathname === "/api/resolve-share") {
       const target = (u.searchParams.get("url") || "").trim();
       if (!/^https?:\/\//i.test(target)) return json(res, { error: "invalid url" }, 400, {}, reqStart);
@@ -1139,18 +1143,46 @@ const server = http.createServer(async (req, res) => {
           (resp.request && resp.request.res && resp.request.res.responseUrl) ||
           (resp.config && resp.config.url) ||
           target;
-        const body = typeof resp.data === "string" ? resp.data : "";
+        const rawBody = typeof resp.data === "string" ? resp.data : "";
+        const body = decodeShareHtml(rawBody);
         const pick = (key) => {
           const m =
             finalUrl.match(new RegExp(`[?&]${key}=(\\d{6,30})`, "i")) ||
             body.match(new RegExp(`(?:${key})[=:](\\d{6,30})`, "i"));
           return m ? m[1] : null;
         };
-        const seriesId = pick("video_id") || pick("series_id") || pick("album_id");
+        let seriesId = pick("video_id") || pick("series_id") || pick("album_id");
         const episodeId = pick("vid") || pick("share_toast_vid") || pick("episode_id");
-        if (!seriesId) return json(res, { error: "无法从分享链接解析出剧集 ID" }, 422, {}, reqStart);
-        const payload = { url: finalUrl, seriesId, episodeId };
-        hotLruCache.set(cacheKey, payload, 600000);
+        const title = pickShareTitle(body);
+        const isPugc =
+          /pugc-share/i.test(finalUrl) ||
+          /"page_type"\s*:\s*"video-pugc-share"/i.test(body) ||
+          /"page_data"\s*:\s*\{[^}]*"series_data"/i.test(body);
+        let resolvedBy = "id";
+        if (isPugc) seriesId = null; // pugc 视频 id 不是剧集 id，不能直接打开详情
+        if (!seriesId && title) {
+          const matched = await searchSeriesByTitle(title);
+          if (matched) {
+            seriesId = matched;
+            resolvedBy = "title";
+          }
+        }
+        if (!seriesId) {
+          return json(
+            res,
+            {
+              error: title
+                ? `分享的是创作者单条视频《${title}》，未能匹配到对应剧集`
+                : "无法从分享链接解析出剧集 ID",
+              title: title || null,
+            },
+            422,
+            {},
+            reqStart
+          );
+        }
+        const payload = { url: finalUrl, seriesId, episodeId, title, resolvedBy };
+        hotLruCache.set(cacheKey, payload, resolvedBy === "title" ? 86400000 : 600000);
         return json(res, payload, 200, { "X-Cache": "MISS" }, reqStart);
       } catch (err) {
         return json(res, { error: err.message || "解析失败" }, 502, {}, reqStart);
@@ -1589,3 +1621,62 @@ function shutdown() {
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, shutdown);
 process.on("message", message => { if (message?.type === "shutdown") shutdown(); });
 process.on("disconnect", () => { if (process.env.HG_MANAGED === "1") shutdown(); });
+
+// ---- 分享页解析辅助（供 /api/resolve-share 使用） ----
+// 分享页是 SSR 输出，JS 注入的 JSON 全部用 HTML 实体转义（&quot; &amp; &#x27; …），
+// 必须先还原再按 JSON 形态取字段，否则 "title":"…" 这类模式永远匹配不到。
+function decodeShareHtml(source) {
+  return String(source || "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#34;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&");
+}
+
+// 取分享页里的剧名：pugc 分享页在 pageData.series_data.title（形如《剧名》😺），
+// 其他分享页退回 recommend_series[].series_title / 首个 title 字段。
+function pickShareTitle(html) {
+  const m =
+    String(html || "").match(/"series_data"\s*:\s*\{[^}]{0,400}?"title"\s*:\s*"([^"]{1,80})"/) ||
+    String(html || "").match(/"series_title"\s*:\s*"([^"]{1,80})"/);
+  if (!m) return null;
+  const cleaned = m[1]
+    .replace(/[《》]/g, "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || null;
+}
+
+// 按剧名检索并挑出最匹配的剧集 id（用于「创作者单条视频」分享回落）。
+// 只在完全相等或前缀互含时采纳，避免把无关的相似剧名错配。
+async function searchSeriesByTitle(title) {
+  const normalize = (value) =>
+    String(value || "")
+      .replace(/[《》\s·・:：,，。.!！?？~～\-—_()（）"“”'’]/g, "")
+      .toLowerCase();
+  const target = normalize(title);
+  if (!target) return null;
+  let items = [];
+  try {
+    const result = await coreProvider.search(title, 1);
+    items = Array.isArray(result && result.items) ? result.items : [];
+  } catch (_) {
+    return null;
+  }
+  let best = null;
+  for (const item of items) {
+    if (!item || !item.id) continue;
+    const name = normalize(item.title);
+    let score = 0;
+    if (name === target) score = 3;
+    else if (name.startsWith(target) || target.startsWith(name)) score = 2;
+    else if (name.includes(target) || target.includes(name)) score = 1;
+    if (score >= 2 && (!best || score > best.score)) best = { id: String(item.id), score };
+  }
+  return best ? best.id : null;
+}

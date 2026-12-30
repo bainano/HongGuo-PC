@@ -56,6 +56,12 @@ export function parseShareLink(input) {
     try {
       const u = new URL(urlStr);
       const sp = u.searchParams;
+      const pageType = sp.get('page_type') || '';
+      // 创作者单条视频分享（video-pugc-share）：URL 里的 video_id 是 pugc 视频 id，
+      // 不是剧集 id，必须交给后端按分享页标题回查剧集。
+      if (/pugc-share/i.test(u.pathname) || pageType === 'video-pugc-share') {
+        return { kind: 'shortlink', shortUrl: urlStr, raw: text };
+      }
       const vid =
         sp.get('vid') ||
         sp.get('share_toast_vid') ||
@@ -124,8 +130,9 @@ export function describeParse(result) {
 
 /**
  * 解析红果分享「短链」（novelquickapp.com/s/{code}）。
- * 短链不含 video_id，需后端 /api/resolve-share 跟随重定向解析出剧集/选集 ID。
- * @returns {Promise<{ seriesId:string, episodeId:string|null, kind:'series'|'player', raw:string }>}
+ * 短链不含 video_id，需后端 /api/resolve-share 跟随重定向解析出剧集/选集 ID；
+ * 若分享的是「创作者单条视频」（pugc），后端会按分享页剧名回查真正的剧集。
+ * @returns {Promise<{ seriesId:string, episodeId:string|null, kind:'series'|'player', title:string|null, resolvedBy:'id'|'title', raw:string }>}
  */
 export async function resolveShareLink(shortUrl) {
   // 打包后页面以 file:// 加载，相对路径请求无法命中本机后端，
@@ -144,6 +151,8 @@ export async function resolveShareLink(shortUrl) {
     seriesId,
     episodeId,
     kind: episodeId ? 'player' : 'series',
+    title: data.title || null,
+    resolvedBy: data.resolvedBy === 'title' ? 'title' : 'id',
     raw: shortUrl
   };
 }

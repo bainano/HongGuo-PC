@@ -149,3 +149,31 @@ https://novelquickapp.com/hongguo/ug/pages/video-animation-share
 - **混排清洗**：`extractUrl` 由「非空白字符」改为按 URL 合法字符集匹配，并去除结尾粘连的中文/全角标点与空白，可准确从
   `漫剧《…》 - 免费好剧…点击链接打开👉https://novelquickapp.com/s/XJpeMUFkNHQ/ 复制本条消息…` 这类中文+链接混排中剥离出纯净 URL（校验通过：短链/无空格邻接/网页链接三种形态均正确）。
 - **短链解析**：红果分享短链 `novelquickapp.com/s/{code}/` 不含 `video_id`，需重定向解析。新增后端 `/api/resolve-share?url=`：用 axios 跟随重定向，从最终 URL 或页面体提取 `video_id`/`vid`（实测 `…/s/XJpeMUFkNHQ/` → `video_id=7690059679510055960`），前端 `resolveShareLink()` 调用它；`ShareLinkModal` 识别到「短链」时进入「解析中…」态，解析成功再弹确认框。
+
+### 7.5 创作者单条视频分享（video-pugc-share）回查剧集——2026-12-30
+
+**现象**：手机端分享「李策的作品」这类链接 `https://novelquickapp.com/s/J-Bgi4p20XU/`，
+桌面端识别到短链后进入「解析中…」，解析出 `seriesId=7721694951683148825`，但点「确认打开」进详情页失败。
+
+**根因**（实测）：
+
+- 该短链重定向到 `…/hongguo/ug/pages/video-pugc-share?video_id=7721694951683148825&share_type=3&…`。
+- pugc 分享页的 `video_id` 是**创作者单条视频 id**，不是剧集 id：拿它请求
+  `/api/series/7721694951683148825`（底层 `hongguoduanju.com/detail?series_id=`）直接 500；
+  同一套解析对 `video-animation-share`（整部分享）则正常，因为那里的 `video_id` 才是剧集 id。
+- 分享页是 SSR，注入 JSON 全部被 HTML 实体转义（`&quot;`），旧实现按 `video_id=` 明文匹配
+  只捞到 id、拿不到剧名，因此也无法回查。
+
+**修复**：
+
+- 后端 `/api/resolve-share`：
+  1. 先把页面 HTML 实体还原（`decodeShareHtml`），再按 JSON 形态取字段；
+  2. 判定 pugc 分享页（URL 含 `pugc-share` 或 `"page_type":"video-pugc-share"`）时**丢弃** `video_id`，
+     改用 `series_data.title`（形如《剧名》😺，去掉书名号与表情）作为检索词；
+  3. `searchSeriesByTitle()` 走 `coreProvider.search`，只在「完全同名 / 前缀互含」时采纳，避免错配
+     （实测该链接 → `seriesId=7722884487796755481`，title「摊牌了我真的有系统第三季」，`resolvedBy:"title"`）；
+  4. 命中结果缓存 24 小时（按标题回查的结论稳定），未命中返回 422 并带剧名供 UI 提示。
+- 前端 `shareLink.js`：`video-pugc-share` 形态（含长链接）直接归入 `shortlink` 分支交给后端；
+  `resolveShareLink()` 回传 `title` / `resolvedBy`。
+- `ShareLinkModal`：确认框优先显示后端/详情接口的剧名，`resolvedBy==='title'` 时提示
+  「分享的是创作者单条视频，已按分享标题匹配到对应剧集」。

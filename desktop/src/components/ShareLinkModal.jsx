@@ -44,7 +44,9 @@ export default function ShareLinkModal({ onClose, onOpen }) {
         .then((res) => {
           setResolving(false);
           setDetected(res);
-          loadTitle(res);
+          // 后端回查到的剧名优先（pugc 分享就靠它显示），否则再向详情接口要一次
+          if (res.title) setTitle(res.title);
+          else loadTitle(res);
         })
         .catch((err) => {
           setResolving(false);
@@ -167,9 +169,11 @@ export default function ShareLinkModal({ onClose, onOpen }) {
             <div className="hg-share-confirm">
               <p className="hg-share-title">{title || `剧集 ${detected.seriesId}`}</p>
               <p className="hg-share-sub">
-                {detected.episodeId
-                  ? '将打开分享指向的选集'
-                  : '将打开该分享指向的剧集详情'}
+                {detected.resolvedBy === 'title'
+                  ? '分享的是创作者单条视频，已按分享标题匹配到对应剧集'
+                  : detected.episodeId
+                    ? '将打开分享指向的选集'
+                    : '将打开该分享指向的剧集详情'}
                 {`（seriesId ${detected.seriesId}${
                   detected.episodeId ? ` · 选集 ${detected.episodeId}` : ''
                 }）`}
