@@ -1203,15 +1203,9 @@ html.is-mac .pl-titlebar-title {
 .pl-social-btn:active span {
   opacity: 0.72;
 }
-/* 开启态回弹：收藏/点赞点下去那一刻图标先缩后弹（很轻，不夸张） */
-.pl-social-btn-on svg {
-  animation: hg-social-pop 0.28s cubic-bezier(0.2, 0.8, 0.3, 1.25);
-}
-@keyframes hg-social-pop {
-  0% { transform: scale(0.86); }
-  60% { transform: scale(1.1); }
-  100% { transform: scale(1); }
-}
+/* 开启态：颜色切换保持即时（渐变 fill 无法做 CSS 过渡），
+   点按回弹改由 socialPulse.js 用 Web Animations API 播放——
+   @keyframes 是「一次性播放」，连点时无法中途反向，会让动画一顿一顿地重播。 */
 .pl-social-btn span {
   font-size: 12px;
   line-height: 16px;

@@ -33,6 +33,8 @@ import EmojiPicker from './EmojiPicker.jsx';
 import CommentEditor from './CommentEditor.jsx';
 import EmojiText from './EmojiText.jsx';
 import { Popover, useDismissPopover } from './PlayerPopover.jsx';
+import useToggleIntent from '../useToggleIntent.js';
+import pulseSocialIcon from '../socialPulse.js';
 import playingIcon from '../assets/playing.png';
 import LogoLoader from './LogoLoader.jsx';
 import { ScoreChip, HeatLabel } from './SeriesMeta.jsx';
@@ -385,9 +387,13 @@ export default function PlayerPage({
   const [sidebarTab, setSidebarTab] = useState('detail');
   // 互动计数：收藏数来自 core.social；本集点赞/评论数来自播放页 SSR 社交接口
   const [epSocial, setEpSocial] = useState(null);
-  // 当前账号的互动状态（登录后从官方账号数据回填；作用于按钮高亮与动作方向）
-  const [favOn, setFavOn] = useState(false);
-  const [likeOn, setLikeOn] = useState(false);
+  // 当前账号的互动状态由 useToggleIntent 托管（见下方 showToast 之后）：
+  // 收藏=整剧、点赞=本集；点击立即翻转，请求串行合并，允许在请求途中继续点。
+  // 本集点赞数（收藏数仍取 core.social）：随意图即时 ±1，落定失败再还原。
+  const [likeCount, setLikeCount] = useState(null);
+  const likeCountRef = useRef(null);
+  likeCountRef.current = likeCount;
+  const likeChainRef = useRef(null); // { startCount } 记录一轮连点的起点，失败时整体还原
   // 发表评论：展开态 + 内容 + 发送中
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerText, setComposerText] = useState('');
@@ -414,6 +420,44 @@ export default function PlayerPage({
   }, []);
   useEffect(() => () => toastTimer.current && clearTimeout(toastTimer.current), []);
   // 登录拦截：未登录时由 auth.requireLogin 直接唤起登录弹窗（LoginHost 全局挂载，见 App.jsx）
+
+  // ===== 收藏 / 点赞：可中途打断的账号真写 =====
+  // 每次点击立刻翻转界面；请求串行，且同一时刻只有一个在途写入。
+  // 途中继续点只会更新「最新意图」，等这次落定后按最新意图补一次请求
+  // —— 最终状态 = 最后一次点击，旧请求的迟到回执不会覆盖新意图。
+  const favOnSettle = useCallback(
+    ({ ok, confirmed, error }) => {
+      if (!ok) showToast(error || '收藏失败，请稍后重试');
+      else showToast(confirmed ? '已加入我的收藏' : '已取消收藏');
+    },
+    [showToast],
+  );
+  const [favOn, pressFavorite, syncFavorite] = useToggleIntent({
+    targetKey: String(seriesId || ''),
+    initial: false,
+    send: (want) => toggleSeriesFavorite(seriesId, want),
+    onSettle: favOnSettle,
+  });
+  const likeOnSettle = useCallback(
+    ({ ok, confirmed, error }) => {
+      const chain = likeChainRef.current;
+      likeChainRef.current = null;
+      if (!ok) {
+        // 一轮连点整体失败：点赞数还原到这一轮开始时
+        if (chain && chain.startCount != null) setLikeCount(chain.startCount);
+        showToast(error || '点赞失败，请稍后重试');
+        return;
+      }
+      showToast(confirmed ? '已点赞' : '已取消点赞');
+    },
+    [showToast],
+  );
+  const [likeOn, pressLike, syncLike] = useToggleIntent({
+    targetKey: String(currentEpId || ''),
+    initial: false,
+    send: (want) => toggleEpisodeLike(currentEpId, want),
+    onSettle: likeOnSettle,
+  });
 
   // 合并后的渲染数据：core + episodes 都到齐即可渲染（不等 related/hot）；
   // 字段形状与原整包 /api/series 对齐，后续渲染逻辑无需改动。
@@ -822,8 +866,14 @@ export default function PlayerPage({
     if (!currentEpId || !seriesId) return undefined;
     let alive = true;
     setEpSocial(null);
+    setLikeCount(null); // 切集：点赞数以新一集的服务端计数为准
+    likeChainRef.current = null;
     fetchEpisodeSocial(seriesId, currentEpId)
-      .then((d) => { if (alive) setEpSocial(d); })
+      .then((d) => {
+        if (!alive) return;
+        setEpSocial(d);
+        setLikeCount(Number(d?.likeCount) || 0);
+      })
       .catch(() => {}); // 计数失败不影响播放与互动入口（显示文案兜底）
     return () => { alive = false; };
   }, [seriesId, currentEpId]);
@@ -833,14 +883,15 @@ export default function PlayerPage({
     let alive = true;
     const sync = async () => {
       if (!isLoggedIn()) {
-        if (alive) { setFavOn(false); setLikeOn(false); }
+        if (alive) { syncFavorite(false); syncLike(false); }
         return;
       }
       try {
         const [fav, likes] = await Promise.all([fetchAccountFavorites(), fetchAccountLikes()]);
         if (!alive) return;
-        setFavOn(Boolean(fav?.items?.some((row) => String(row.seriesId) === String(seriesId))));
-        setLikeOn(Boolean(likes?.items?.some((row) => String(row.vid) === String(currentEpId))));
+        // sync 只在没有在途写操作时生效：用户刚点的意图不会被列表回填冲掉
+        syncFavorite(Boolean(fav?.items?.some((row) => String(row.seriesId) === String(seriesId))));
+        syncLike(Boolean(likes?.items?.some((row) => String(row.vid) === String(currentEpId))));
       } catch (_) {
         /* 账号数据不可用不阻塞播放；按钮按未互动展示 */
       }
@@ -848,7 +899,7 @@ export default function PlayerPage({
     sync();
     const off = onAuthChange(() => sync());
     return () => { alive = false; off(); };
-  }, [seriesId, currentEpId]);
+  }, [seriesId, currentEpId, syncFavorite, syncLike]);
 
   // ===== 开关切换接力：带 startTime 进场时首帧就跳到该进度 =====
   // 「在主窗口内播放」开/关时，主进程把当前剧集+已播秒数一起移交过来，
@@ -1026,49 +1077,24 @@ export default function PlayerPage({
   // 整剧热评已从播放页移除（原站「评论」页签只有本集评论），不再预取
 
   // ===== 互动动作（官方账号真写：收藏整剧 / 点赞本集 / 发表评论） =====
-  // 失败一律回滚到点击前的状态，避免界面与账号实际不一致。
-  const onFavorite = useCallback(async () => {
+  // 收藏与点赞走 useToggleIntent：点击即翻转、允许在请求途中继续点，
+  // 失败只在「最后一次意图」落定时回滚，避免界面与账号实际状态不一致。
+  const onFavorite = useCallback((e) => {
     if (!requireLogin('收藏')) return;
-    const next = !favOn;
-    setFavOn(next);
-    try {
-      const r = await toggleSeriesFavorite(seriesId, next);
-      if (r?.ok) {
-        setFavOn(Boolean(r.favorited));
-        showToast(r.favorited ? '已加入我的收藏' : '已取消收藏');
-      } else {
-        setFavOn(!next);
-        showToast(r?.error || '收藏失败，请稍后重试');
-      }
-    } catch (e) {
-      setFavOn(!next);
-      showToast(e?.data?.error || e?.message || '收藏失败，请稍后重试');
-    }
-  }, [seriesId, favOn, showToast]);
-  const onLike = useCallback(async () => {
+    const next = pressFavorite();
+    pulseSocialIcon(e?.currentTarget, next);
+  }, [pressFavorite]);
+  const onLike = useCallback((e) => {
     if (!requireLogin('点赞')) return;
-    const next = !likeOn;
-    setLikeOn(next);
-    if (next) setEpSocial((s) => (s ? { ...s, likeCount: Number(s.likeCount || 0) + 1 } : s));
-    else setEpSocial((s) => (s ? { ...s, likeCount: Math.max(0, Number(s.likeCount || 0) - 1) } : s));
-    try {
-      const r = await toggleEpisodeLike(currentEpId, next);
-      if (r?.ok) {
-        setLikeOn(Boolean(r.liked));
-        showToast(r.liked ? '已点赞' : '已取消点赞');
-      } else {
-        setLikeOn(!next);
-        if (next) setEpSocial((s) => (s ? { ...s, likeCount: Math.max(0, Number(s.likeCount || 0) - 1) } : s));
-        else setEpSocial((s) => (s ? { ...s, likeCount: Number(s.likeCount || 0) + 1 } : s));
-        showToast(r?.error || '点赞失败，请稍后重试');
-      }
-    } catch (e) {
-      setLikeOn(!next);
-      if (next) setEpSocial((s) => (s ? { ...s, likeCount: Math.max(0, Number(s.likeCount || 0) - 1) } : s));
-      else setEpSocial((s) => (s ? { ...s, likeCount: Number(s.likeCount || 0) + 1 } : s));
-      showToast(e?.data?.error || e?.message || '点赞失败，请稍后重试');
-    }
-  }, [currentEpId, likeOn, showToast]);
+    // 一轮连点的起点点赞数（中途失败时整体还原，不做逐次加减）
+    if (!likeChainRef.current) likeChainRef.current = { startCount: likeCountRef.current };
+    const next = pressLike();
+    pulseSocialIcon(e?.currentTarget, next);
+    setLikeCount((c) => {
+      const base = c == null ? 0 : c;
+      return Math.max(0, base + (next ? 1 : -1));
+    });
+  }, [pressLike]);
   const onCommentActivate = useCallback(() => {
     setSidebarTab('comments');
     if (cleanScreen) setCleanScreen(false);
@@ -1624,7 +1650,7 @@ export default function PlayerPage({
                         onClick={onLike}
                       >
                         <LikeSvg />
-                        <span>{fmtCount(epSocial?.likeCount, '点赞')}</span>
+                        <span>{fmtCount(likeCount ?? epSocial?.likeCount, '点赞')}</span>
                       </button>
                     </Tip>
                     <div className="pl-share" data-popover-root>

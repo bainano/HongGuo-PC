@@ -5,6 +5,8 @@ import { FavoriteSvg, ShareSvg } from './SocialIcons.jsx';
 import { Popover, useDismissPopover } from './PlayerPopover.jsx';
 import { formatCount } from '../seriesMeta.js';
 import Tip from './Tooltip.jsx';
+import useToggleIntent from '../useToggleIntent.js';
+import pulseSocialIcon from '../socialPulse.js';
 
 // 详情页 hero 右上角的「收藏 / 分享」——直接把播放页画面浮层那两个按钮搬过来，
 // 只把竖排改成横排（样式、图标、hover/点按反馈、激活渐变、分享浮层全部沿用 .pl-social*）。
@@ -12,25 +14,39 @@ import Tip from './Tooltip.jsx';
 //       进入页面时按账号收藏列表回填激活态，登录态变化会重新同步。
 // 分享：与播放页共用 Popover 浮层与 .pl-share-* 面板，链接换成详情页官方地址。
 export default function DetailSocial({ seriesId, favoriteCount, onToast }) {
-  const [favOn, setFavOn] = useState(false);
-  const [favBusy, setFavBusy] = useState(false);
   const [popover, setPopover] = useState(null); // 'share' | null
   const [shareStatus, setShareStatus] = useState(null); // 'failed'
   const closePopover = useCallback(() => setPopover(null), []);
   useDismissPopover(popover, closePopover);
+
+  const favSettle = useCallback(
+    ({ ok, confirmed, error }) => {
+      if (!onToast) return;
+      if (!ok) onToast(error || '收藏失败，请稍后重试');
+      else onToast(confirmed ? '已加入我的收藏' : '已取消收藏');
+    },
+    [onToast],
+  );
+  // 收藏：可中途打断的开关式写入（连续点不等待，最终状态 = 最后一次点击）
+  const [favOn, pressFav, syncFav] = useToggleIntent({
+    targetKey: String(seriesId || ''),
+    initial: false,
+    send: (want) => toggleSeriesFavorite(seriesId, want),
+    onSettle: favSettle,
+  });
 
   // 账号收藏状态回填（未登录按未收藏展示；账号接口不可用不阻塞页面）
   useEffect(() => {
     let alive = true;
     const sync = async () => {
       if (!isLoggedIn()) {
-        if (alive) setFavOn(false);
+        if (alive) syncFav(false);
         return;
       }
       try {
         const fav = await fetchAccountFavorites();
         if (!alive) return;
-        setFavOn(Boolean(fav?.items?.some((row) => String(row.seriesId) === String(seriesId))));
+        syncFav(Boolean(fav?.items?.some((row) => String(row.seriesId) === String(seriesId))));
       } catch (_) {
         /* 忽略：按钮先按未收藏展示 */
       }
@@ -41,30 +57,13 @@ export default function DetailSocial({ seriesId, favoriteCount, onToast }) {
       alive = false;
       off();
     };
-  }, [seriesId]);
+  }, [seriesId, syncFav]);
 
-  const onFavorite = useCallback(async () => {
-    if (favBusy) return;
+  const onFavorite = useCallback((e) => {
     if (!requireLogin('收藏')) return;
-    const next = !favOn;
-    setFavOn(next);
-    setFavBusy(true);
-    try {
-      const r = await toggleSeriesFavorite(seriesId, next);
-      if (r?.ok) {
-        setFavOn(Boolean(r.favorited));
-        if (onToast) onToast(r.favorited ? '已加入我的收藏' : '已取消收藏');
-      } else {
-        setFavOn(!next);
-        if (onToast) onToast(r?.error || '收藏失败，请稍后重试');
-      }
-    } catch (e) {
-      setFavOn(!next);
-      if (onToast) onToast(e?.data?.error || e?.message || '收藏失败，请稍后重试');
-    } finally {
-      setFavBusy(false);
-    }
-  }, [favOn, favBusy, seriesId, onToast]);
+    const next = pressFav();
+    pulseSocialIcon(e?.currentTarget, next);
+  }, [pressFav]);
 
   // 详情页分享的是「这一部剧」的官方详情地址
   const shareUrl = `https://hongguoduanju.com/detail?series_id=${seriesId}`;
@@ -114,7 +113,6 @@ export default function DetailSocial({ seriesId, favoriteCount, onToast }) {
           className={'pl-social-btn pl-social-fav' + (favOn ? ' pl-social-btn-on' : '')}
           aria-label="收藏"
           aria-pressed={favOn}
-          aria-busy={favBusy}
           onClick={onFavorite}
         >
           <FavoriteSvg />

@@ -133,18 +133,18 @@
   display: block;
 }
 
-/* 关注 / 粉丝 / 获赞：数字在上、文字在下，中间一条短分隔线 */
+/* 关注 / 粉丝 / 获赞：排版与演员页数据区（detail.css 的 .ch-stats / .ch-stat）完全一致
+   —— 数字与文字同一行、基线对齐、间距 36px，数字 22px Oswald，文字 14px 半透明 */
 .mine-stats {
   display: flex;
-  align-items: center;
+  align-items: baseline;
+  gap: 36px;
   flex-shrink: 0;
 }
 .mine-stat {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 52px;
+  align-items: baseline;
+  gap: 6px;
 }
 /* 「关注」是按钮（点开关注列表弹窗）：去掉原生按钮皮，只留和旁边数据项一致的排版 */
 .mine-stat-clickable {
@@ -162,19 +162,15 @@
   font-family: 'Oswald', 'PingFang SC', sans-serif;
   font-size: 22px;
   font-weight: 500;
-  line-height: 26px;
+  line-height: 28px;
   color: rgba(var(--hg-ink), 0.95);
 }
 .mine-stat-label {
-  font-size: 13px;
-  line-height: 18px;
-  color: rgba(var(--hg-ink), 0.45);
-}
-.mine-stat-divider {
-  width: 1px;
-  height: 24px;
-  margin: 0 12px;
-  background: rgba(var(--hg-ink), 0.16);
+  font-family: 'PingFang SC', sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+  color: rgba(var(--hg-ink), 0.5);
 }
 
 /* 刷新按钮：宽度以「刷新中…」这一态为基准固定下来，

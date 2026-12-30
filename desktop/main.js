@@ -6,6 +6,23 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const { SettingsStore } = require('./settings-store.js');
 
+// ===== 应用级单实例（进程级）=====
+// 必须和文末「窗口级单实例」（isWindowAlive / bringToFront）区分开，两者缺一不可：
+//   · 窗口级：只保证「同一个进程内」同类型窗口唯一（主窗口一个、播放窗口一个）；
+//   · 应用级（本段）：保证「同一份 userData」只有一个应用进程。
+// 缺了本段时的真实故障：再双击一次图标会拉起**第二个应用进程**，它有一整套自己的
+// 窗口引用（win/playerWin 都是 null），于是又建一个主窗口 —— 这就是「启动两次出现两个
+// 主窗口」的根因；两个进程还会各自拉起一个后端，互相抢端口、各写一份数据。
+// 抢锁失败的进程立即退出，并通过 'second-instance' 把「再次启动」的意图交给已有实例，
+// 由它把主窗口还原、前置、聚焦（等价于用户期望的「不重复打开，只聚焦当前主窗口」）。
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) {
+  app.quit();
+  // CommonJS 模块顶层 return 合法：第二个进程不再注册 IPC、不再拉起后端、不再建窗。
+  // 注意此后所有代码都只在「抢到锁的那个进程」里执行。
+  return;
+}
+
 // 注意：不要禁用硬件加速。官方视频流为 HEVC (bytevc1)，Chromium 在 Windows 上依赖
 // GPU/平台硬解 HEVC；禁用硬件加速会导致播放黑屏、只有声音没有画面、偶发播放失败。
 
@@ -197,9 +214,10 @@ function senderWin(event) {
 }
 
 // —— 窗口级单实例控制 ——
-// 应用允许多个不同类型窗口并存（主窗口 + 播放窗口），但同一类型窗口全局只允许一个：
+// ===== 应用允许多个不同类型窗口并存（主窗口 + 播放窗口），但同一类型窗口全局只允许一个：
 // 重复打开请求一律前置激活已有窗口，而非重复创建或报错。
-// 不做应用级单进程限制，窗口关闭后对应引用置空，可正常重新创建。
+// 进程内只做「窗口级」约束；跨进程的「应用级」单实例由文件头的 requestSingleInstanceLock 负责。
+// 窗口关闭后对应引用置空，可正常重新创建。
 function isWindowAlive(w) {
   return !!w && !w.isDestroyed();
 }
@@ -1363,6 +1381,26 @@ function focusMainWindow() {
   bringToFront(win);
 }
 
+// 「用户又双击了一次图标」：抢锁失败的进程已自杀，这里负责把已有实例的主窗口亮出来。
+// 三步走，对应三个常见状态：
+//   1) 主窗口在（可能被播放模式最小化了）→ focusMainWindow 负责 restore + show + focus；
+//   2) 主窗口已销毁（极端情况）→ createWindow 兜底重建，绝不返回「什么都没发生」；
+//   3) Windows 前台锁定：第二个进程此刻才是前台进程，首个进程的 SetForegroundWindow 常常
+//      只闪任务栏而不真正抢到焦点，所以短暂置顶 1.2s 保证用户确实看到窗口，随后撤销。
+//      撤销复用 clearMainOnTop（连同看门狗一起清），不会残留 WS_EX_TOPMOST。
+function raiseMainFromSecondInstance() {
+  focusMainWindow();
+  if (!isWindowAlive(win)) return;
+  try { win.moveTop(); } catch (_) {}
+  win.focus();
+  // 关闭确认流程进行中（主窗口已被 raiseMainForConfirm 置顶）时不抢它的看门狗
+  if (closeAllPending) return;
+  try { win.setAlwaysOnTop(true); } catch (_) {}
+  if (onTopWatchdog) clearTimeout(onTopWatchdog);
+  onTopWatchdog = setTimeout(() => clearMainOnTop(), 1200);
+  if (onTopWatchdog && typeof onTopWatchdog.unref === 'function') onTopWatchdog.unref();
+}
+
 // 撤销主窗口的临时置顶。任何会结束「关闭确认流程」的路径都必须调用它，
 // 否则主窗口会残留 WS_EX_TOPMOST，永久压在其他应用窗口之上（曾导致无法把焦点切走）。
 function clearMainOnTop() {
@@ -1457,6 +1495,11 @@ function stopBackend() {
     backendChild = null;
   }
 }
+
+// 再次启动（双击图标 / 任务栏重新打开）：第二个进程已退出，这里把它变成「聚焦当前主窗口」
+app.on('second-instance', () => {
+  raiseMainFromSecondInstance();
+});
 
 app.whenReady().then(() => {
   // 先同步系统层主题（滚动条 / 原生控件 / macOS 红绿灯），再建窗口，
