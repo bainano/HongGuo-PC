@@ -39,6 +39,9 @@ module.exports = defineConfig({
   ],
   // 随包附带后端服务（含其 node_modules，已 npm install）
   extraResources: [
+    // 许可证与版权声明随包分发（GPL-3.0 要求：二进制分发要一并给到许可证与版权信息）
+    { from: '../LICENSE', to: 'LICENSE' },
+    { from: '../NOTICE', to: 'NOTICE' },
     {
       from: '../backend',
       to: 'backend',
