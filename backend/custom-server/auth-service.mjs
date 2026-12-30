@@ -191,6 +191,7 @@ export class AuthService {
 
   setUser(user) {
     this.user = user || null;
+    this.redIdCache = null; // 换账号后红果号必须重读，否则还挂着上一个号的号码
     this.save();
     return this.state();
   }

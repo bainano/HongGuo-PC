@@ -173,13 +173,17 @@ export default function MinePage({ tab = 'favorites', onTabChange, onOpen, onOpe
   const freshTickRef = useRef(-1);
 
   useEffect(() => onAuthChange(setAuth), []);
+  // 登录 / 退出 / 换号都算「账号变了」：用 uid 做 key，换号（仍处于已登录）也会重新拉数据，
+  // 不然会一直挂着上一个账号的收藏、点赞、关注与粉丝获赞。
+  const authKey = auth.loggedIn ? String(auth.user?.id || '') : '';
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   // 关注列表跟随演员页/播放页的切换实时刷新（同一窗口内用自定义事件，跨窗口用 storage 事件）
   useEffect(() => onActorFollowChange(() => setFollows(listFollowedActors())), []);
   // 登录/退出后 owner 变了，已关注列表要按新账号重读一次
   useEffect(() => {
     setFollows(listFollowedActors());
-  }, [auth.loggedIn]);
+    setOnlineFollows([]);
+  }, [authKey]);
 
   // 官方关注列表：打开弹窗时拉一次（带缓存，失败就只用本机台账）
   useEffect(() => {
@@ -189,7 +193,7 @@ export default function MinePage({ tab = 'favorites', onTabChange, onOpen, onOpe
       .then((d) => { if (alive && Array.isArray(d?.items)) setOnlineFollows(d.items); })
       .catch(() => {});
     return () => { alive = false; };
-  }, [auth.loggedIn, followsOpen]);
+  }, [authKey, followsOpen]);
 
   // 合并关注列表：官方「我关注的用户」在前，本机台账补上官方还没回来的；
   // 同一个演员可能两种来源都有（红果号相同），按红果号/演员 id 去重
@@ -215,12 +219,14 @@ export default function MinePage({ tab = 'favorites', onTabChange, onOpen, onOpe
       return undefined;
     }
     let alive = true;
+    // 换号时先把旧账号的概览清掉，避免新数据回来之前还显示上一个人的号码与计数
+    setOverview(null);
     setState((s) => ({ ...s, loading: true, error: null }));
     // 只有「刷新」按钮触发的那一轮才带 fresh（绕过后端列表缓存/红果号缓存）
     const fresh = freshTickRef.current === tick;
     fetchAccountOverview({ fresh }).then((d) => { if (alive) setOverview(d); }).catch(() => {});
     return () => { alive = false; };
-  }, [auth.loggedIn, tick]);
+  }, [authKey, tick]);
 
   useEffect(() => {
     if (!auth.loggedIn) return undefined;
@@ -244,7 +250,7 @@ export default function MinePage({ tab = 'favorites', onTabChange, onOpen, onOpe
         if (alive) setState({ items: [], total: 0, loading: false, error: e?.data?.error || e.message || '加载失败' });
       });
     return () => { alive = false; };
-  }, [tab, auth.loggedIn, tick]);
+  }, [tab, authKey, tick]);
 
   const refresh = useCallback(() => {
     // 下一轮 tick 标记为 fresh：两个 effect 都会读到（概览 effect 先跑，不被提前清掉）

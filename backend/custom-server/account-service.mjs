@@ -264,6 +264,13 @@ export function createAccountService({ authService, dataDir, log = console.log }
   const invalidateList = (key) => {
     listCache.delete(key);
   };
+  // 换账号 / 退出登录后必须整清：列表、在途请求、本人粉丝获赞都是「按当前 cookie」算出来的，
+  // 不清就会拿上一个账号的数据继续展示（退出后页面不变、重新登录要手动刷新，就是这个原因）。
+  const invalidateAll = () => {
+    listCache.clear();
+    listInflight.clear();
+    selfRelationCache = null;
+  };
 
   async function listFavorites({ fresh = false } = {}) {
     return memoList("favorites", fresh, async () => {
@@ -733,5 +740,6 @@ export function createAccountService({ authService, dataDir, log = console.log }
     actorRelation,
     listFollowedActors,
     setActorFollow,
+    invalidateAll,
   };
 }

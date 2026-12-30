@@ -102,9 +102,12 @@ const legacyHistory = {
 const handleHistory = createHistoryHandler(legacyHistory);
 // 登录服务：官方 passport 扫码/短信登录代理，登录态（cookie jar + 用户信息）落盘到 data/auth.json
 const authService = new AuthService({ dataFile: path.join(DATA_DIR, "auth.json") });
-const handleAuth = createAuthHandler(authService);
 // 登录后账号互动（收藏/点赞/评论真写 + 收藏/点赞/观看历史列表），走官方 App 接口
 const accountService = createAccountService({ authService, dataDir: DATA_DIR });
+// 登录 / 换号 / 退出后清账号级缓存，避免新会话沿用上一个账号的数据
+const handleAuth = createAuthHandler(authService, {
+  onSessionChange: () => accountService.invalidateAll(),
+});
 librarySync.start();
 
 // 初始化官方视频解密与画质引擎
