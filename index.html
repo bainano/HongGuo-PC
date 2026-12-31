@@ -6,6 +6,7 @@
 <title>红果短剧 PC — 开源桌面客户端</title>
 <meta name="description" content="红果短剧 PC：复刻网页版体验的开源桌面客户端，Windows 与 macOS 打开即用。" />
 <meta name="theme-color" content="#0b0b0d" />
+<meta name="color-scheme" content="dark" />
 <link rel="icon" href="icon-pc.ico" />
 <meta property="og:title" content="红果短剧 PC" />
 <meta property="og:description" content="复刻网页版体验的开源桌面客户端，Windows 与 macOS 打开即用。" />
@@ -54,11 +55,11 @@
       <div class="sec-head">
         <h2>界面</h2>
         <div class="tabs" role="tablist" aria-label="界面截图">
-          <button type="button" role="tab" class="tab active" data-shot="home">首页</button>
-          <button type="button" role="tab" class="tab" data-shot="rank">榜单</button>
-          <button type="button" role="tab" class="tab" data-shot="detail">详情</button>
-          <button type="button" role="tab" class="tab" data-shot="player">播放</button>
-          <button type="button" role="tab" class="tab" data-shot="search">搜索</button>
+          <button type="button" role="tab" class="tab active" aria-selected="true" data-shot="home">首页</button>
+          <button type="button" role="tab" aria-selected="false" class="tab" data-shot="rank">榜单</button>
+          <button type="button" role="tab" aria-selected="false" class="tab" data-shot="detail">详情</button>
+          <button type="button" role="tab" aria-selected="false" class="tab" data-shot="player">播放</button>
+          <button type="button" role="tab" aria-selected="false" class="tab" data-shot="search">搜索</button>
         </div>
       </div>
       <figure class="shot-frame">
